@@ -995,7 +995,7 @@ function renderHome() {
       </div>` : ''}
       <div class="q-row" id="homeToCore">
         <div class="q-ico">💡</div>
-        <div class="q-info"><div class="q-title">核心字圖像概念（萬用動詞＆介系詞）</div><div class="q-sub">20 個高頻核心字圖解 · 學會一個勝過死背幾百字</div></div>
+        <div class="q-info"><div class="q-title">核心語感寶典（核心字／語塊／字根／語氣／連音）</div><div class="q-sub">40 個高頻通用核心 · 學一個勝過死背幾百字</div></div>
         <div class="q-chev">›</div>
       </div>
     </div>
@@ -1591,7 +1591,7 @@ function grammarTopSwitchHtml(active) {
     <div class="seg" id="gramCoreSeg">
       <div class="seg-thumb"></div>
       <button data-val="grammarFolders">📖 文法句型</button>
-      <button data-val="coreList">💡 核心字圖解</button>
+      <button data-val="coreList">💡 核心寶典</button>
     </div>
   </div>`;
 }
@@ -1662,9 +1662,24 @@ function matchedSentencesForCore(c) {
   return out;
 }
 
+function coreGroupOf(c) {
+  if (c.cat === 'verb' || c.cat === 'prep' || c.cat === 'ja-verb') return 'core';
+  return c.cat; // 'chunk' | 'root' | 'tone' | 'listen'
+}
+
+const CORE_CAT_LABEL = {
+  verb: '🎯 萬用動詞',
+  prep: '🎯 核心介系詞',
+  'ja-verb': '🎯 日文核心字',
+  chunk: '🧩 萬用語塊',
+  root: '🌱 字根字首',
+  tone: '🎭 語氣副詞',
+  listen: '🔊 聽力連音',
+};
+
 function renderCoreList() {
   const items = allCoreConcepts();
-  const matches = (c, cat) => cat === 'all' || c.cat === cat;
+  const matches = (c, cat) => cat === 'all' || coreGroupOf(c) === cat;
 
   appEl.innerHTML = `<div class="wrap">
     ${grammarTopSwitchHtml('coreList')}
@@ -1672,19 +1687,22 @@ function renderCoreList() {
       <div class="seg" id="coreCatSeg">
         <div class="seg-thumb"></div>
         <button data-val="all">全部 (${items.length})</button>
-        <button data-val="verb">🇺🇸 動詞</button>
-        <button data-val="prep">🇺🇸 介系詞</button>
-        <button data-val="ja-verb">🇯🇵 日文核心</button>
+        <button data-val="core">🎯 核心字</button>
+        <button data-val="chunk">🧩 語塊</button>
+        <button data-val="root">🌱 字根</button>
+        <button data-val="tone">🎭 語氣</button>
+        <button data-val="listen">🔊 連音</button>
       </div>
     </div>
     <div class="folder-grid" id="coreGrid">
       ${items.map((c) => {
         const realCnt = matchedSentencesForCore(c).length;
-        return `<div class="core-card folder-card ${matches(c, coreCat) ? '' : 'hidden-card'}" data-coreid="${esc(c.id)}" data-type="${c.cat}" data-langs="${c.lang}">
+        const grp = coreGroupOf(c);
+        return `<div class="core-card folder-card ${matches(c, coreCat) ? '' : 'hidden-card'}" data-coreid="${esc(c.id)}" data-type="${grp}" data-langs="${c.lang}">
           <div class="core-svg">${c.svg}</div>
           <div class="core-word">${esc(c.word)}</div>
           <div class="core-ess">${esc(c.essence)}</div>
-          <div class="f-meta">${c.lang === 'ja' ? '🇯🇵 日文' : '🇺🇸 英文'} · ${c.usages.length} 個延伸${realCnt ? ` · 🎬 ${realCnt} 句` : ''}</div>
+          <div class="f-meta">${c.lang === 'ja' ? '🇯🇵' : '🇺🇸'} ${CORE_CAT_LABEL[c.cat] || ''}${realCnt ? ` · 🎬 ${realCnt} 句` : ''}</div>
         </div>`;
       }).join('')}
     </div>
@@ -1707,8 +1725,8 @@ function renderCoreDetail() {
 
   appEl.innerHTML = `<div class="wrap">
     <div class="sub-nav">
-      <button class="back-btn" id="cdBack">← 返回核心字圖解</button>
-      <span class="badge ${c.lang === 'ja' ? 'ja' : ''}" style="margin:0">${c.lang === 'ja' ? '🇯🇵 日文核心字' : c.cat === 'prep' ? '🇺🇸 核心介系詞' : '🇺🇸 萬用動詞'}</span>
+      <button class="back-btn" id="cdBack">← 返回核心寶典</button>
+      <span class="badge ${c.lang === 'ja' ? 'ja' : ''}" style="margin:0">${c.lang === 'ja' ? '🇯🇵' : '🇺🇸'} ${CORE_CAT_LABEL[c.cat] || '核心概念'}</span>
     </div>
 
     <div class="core-hero">
