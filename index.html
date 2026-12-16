@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1117">
+<title>單字翻卡 · 追劇＆遊戲</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg">
+<link rel="stylesheet" href="./style.css?v=15">
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">🃏 學習中心</div>
+    <div class="seg" id="langSeg" role="tablist">
+      <div class="seg-thumb"></div>
+      <button data-val="all" class="on">全部</button>
+      <button data-val="en">英文</button>
+      <button data-val="ja">日文</button>
+    </div>
+    <button id="cloudBtn" class="sync-btn" title="雲端同步設定">☁️</button>
+    <button id="syncBtn" class="sync-btn" title="立即同步">🔄</button>
+  </header>
+  <div id="syncBar" class="sync-bar">準備中…</div>
+
+  <main id="app"></main>
+
+  <nav class="tabbar" id="tabbar">
+    <button data-tab="home" class="on"><span>🏠</span><small>首頁</small></button>
+    <button data-tab="folders"><span>📂</span><small>資料夾</small></button>
+    <button data-tab="grammar"><span>📖</span><small>文法</small></button>
+    <button data-tab="stats"><span>📊</span><small>進度</small></button>
+  </nav>
+
+  <!-- 底部抽屜：選擇卡片分類方式／雲端同步設定 -->
+  <div class="sheet-mask" id="modeSheetMask">
+    <div class="sheet" id="modeSheet"></div>
+  </div>
+
+  <script src="./grammar-data.js?v=15"></script>
+  <script src="./core-concepts.js?v=15"></script>
+  <script src="./app.js?v=15"></script>
+</body>
+</html>
