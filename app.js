@@ -1823,7 +1823,10 @@ function renderBlockUnit() {
     </div>
 
     <div class="wcard">
-      <div style="font-size:12px;font-weight:800;color:#93c5fd;margin-bottom:8px">② 積木公式（記住色塊順序）</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <span style="font-size:12px;font-weight:800;color:#93c5fd">② 積木公式（記住色塊順序）</span>
+        <span style="font-size:11px;color:#9aa3b8">🟦名詞 🟥動詞 🟩形容詞 🟧副詞 ⬜功能詞</span>
+      </div>
       <div class="block-row">
         ${u.formula.map((b) => (b.pos === 'sep' ? `<span class="blk-sep">${esc(b.text)}</span>` : `<span class="blk pos-${b.pos}" style="cursor:default">${esc(b.text)}</span>`)).join('')}
       </div>
@@ -1911,6 +1914,33 @@ function prepareBlockQuizStep() {
   }
 }
 
+function makeSentenceBoxHtml(topicLabel) {
+  return `<div class="wcard" style="text-align:left;margin:16px 0;border-color:#2f4370;background:#151d30">
+    <div style="font-size:13px;font-weight:800;color:#93c5fd;margin-bottom:6px">🗣️ 趁熱打鐵：用「${esc(topicLabel)}」自己造一句話！</div>
+    <input type="text" id="outputSentInput" class="search" style="margin-bottom:8px" placeholder="寫一句跟生活或遊戲有關的句子…">
+    <button class="sm-btn" id="copyOutputCheck" style="width:100%;padding:9px;background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700">📋 複製我的造句，貼給 AI 幫我批改</button>
+  </div>`;
+}
+
+function bindMakeSentenceBox(topicLabel) {
+  const btn = document.getElementById('copyOutputCheck');
+  if (!btn) return;
+  btn.onclick = () => {
+    const val = (document.getElementById('outputSentInput')?.value || '').trim();
+    const prompt = val
+      ? `我剛剛複習完文法「${topicLabel}」，自己試著造了這一句：\n「${val}」\n\n請用繁體中文幫我批改：\n1. 文法或語序有沒有錯？\n2. 怎麼改會更像母語者的自然口語？`
+      : `我剛剛複習完文法「${topicLabel}」，請出 1 個生活或遊戲情境，引導我用這個文法造一句話並幫我批改！`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(prompt).then(
+        () => showToast('✅ 已複製！直接貼給 Gemini／ChatGPT 幫你批改'),
+        () => promptFallbackCopy(prompt),
+      );
+    } else {
+      promptFallbackCopy(prompt);
+    }
+  };
+}
+
 function renderBlockQuiz() {
   const u = bQuiz.unit;
   if (!u) return go('grammar', 'blockList', {});
@@ -1922,16 +1952,18 @@ function renderBlockQuiz() {
     saveBlockCleared(cleared);
     appEl.innerHTML = `<div class="wrap">
       <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 通關！</span><span></span></div>
-      <div class="empty">
+      <div class="empty" style="padding-top:20px">
         <div class="emoji">🏆</div>
         <h2>${esc(u.id)} · ${esc(u.title)} 過關！</h2>
         <p>${bQuiz.wrongCnt ? `過程中有 ${bQuiz.wrongCnt} 題答錯，已自動收進「🔥 文法錯題本」方便複習。` : '全對一次通關，太強了！'}</p>
+        ${makeSentenceBoxHtml(`${u.id} ${u.title}`)}
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
           <button class="btn-pri" id="bqList">繼續下一單元 →</button>
           <button class="btn-pri" style="background:#273045" id="bqBack">回本單元</button>
         </div>
       </div>
     </div>`;
+    bindMakeSentenceBox(`${u.id} ${u.title}`);
     document.getElementById('bqExit').onclick = backUnit;
     document.getElementById('bqBack').onclick = backUnit;
     document.getElementById('bqList').onclick = () => go('grammar', 'blockList', {});
@@ -2286,7 +2318,9 @@ function renderGrammarSet() {
           ${realExs.length ? `<span class="time-tag">🎬 你看過 ${realExs.length} 句實戰例句</span>` : ''}
         </div>
         <div class="w" style="margin-top:6px;font-size:17px">${esc(g.title)}</div>
-        ${g.formula ? `<div class="g-formula">${esc(g.formula)}</div>` : ''}
+        ${Array.isArray(g.formulaBlocks) && g.formulaBlocks.length
+          ? `<div class="block-row" style="margin:8px 0">${g.formulaBlocks.map((b) => (b.pos === 'sep' ? `<span class="blk-sep">${esc(b.text)}</span>` : `<span class="blk pos-${b.pos}" style="cursor:default;font-size:12px;padding:4px 9px">${esc(b.text)}</span>`)).join('')}</div>`
+          : (g.formula ? `<div class="g-formula">${esc(g.formula)}</div>` : '')}
         ${g.summary ? `<div class="zh">${esc(g.summary)}</div>` : ''}
         ${g.explain ? `<div class="muted" style="margin-top:4px;color:#b4bfd4">${esc(g.explain)}</div>` : ''}
         ${(g.examples || []).map((ex) => `<div class="g-ex"><div><div>${esc(ex.text)}</div><div class="muted">${esc(ex.zh || '')}</div></div><button class="sm-btn" data-say="${esc(ex.text)}" data-lang="${g.lang}">🔊</button></div>`).join('')}
@@ -2346,7 +2380,8 @@ function renderGrammarQuiz() {
     ? go('grammar', 'coreDetail', { id: gQuiz.backCoreId })
     : go('grammar', 'grammarSet', { folder: gQuiz.folder, group: gQuiz.group }));
   if (!gQuiz.queue.length || gQuiz.idx >= gQuiz.queue.length) {
-    appEl.innerHTML = `<div class="wrap"><div class="sub-nav"><button class="back-btn" id="gqBack">← 返回</button></div><div class="empty"><div class="emoji">🎓</div><h2>文法測驗完成！</h2><button class="btn-pri" id="gqBack2">回到文法卡集</button></div></div>`;
+    appEl.innerHTML = `<div class="wrap"><div class="sub-nav"><button class="back-btn" id="gqBack">← 返回</button></div><div class="empty" style="padding-top:16px"><div class="emoji">🎓</div><h2>文法測驗完成！</h2>${makeSentenceBoxHtml(gQuiz.title || '剛剛練習的文法')}<button class="btn-pri" id="gqBack2">回到文法卡集</button></div></div>`;
+    bindMakeSentenceBox(gQuiz.title || '剛剛練習的文法');
     document.getElementById('gqBack').onclick = back;
     document.getElementById('gqBack2').onclick = back;
     return;

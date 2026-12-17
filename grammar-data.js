@@ -8,6 +8,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/\b(gonna|(?:am|is|are|'m|'s|'re)\s+going\s+to)\b/i],
     title: 'be going to / gonna（打算、即將）',
     formula: '主詞 + am/is/are + going to (gonna) + 原形動詞',
+    formulaBlocks: [{ text: '主詞', pos: 'n' }, { text: 'am / is / are', pos: 'v' }, { text: 'going to (gonna)', pos: 'func' }, { text: '原形動詞', pos: 'v' }],
     summary: '表示「已經計畫好要做」或「眼看就要發生」的事。',
     explain: '美劇和遊戲裡幾乎都念成 gonna（＝ going to）。注意 gonna 後面直接接原形動詞，不要再多加一個 to！',
     examples: [
@@ -38,6 +39,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/\b(have|has|'ve)\s+(?:never|ever|already|just|always|not|n't)?\s*[a-z]+(?:ed|en|been|seen|done|gone|made|taken|known|found|heard|felt|told|kept|left|lost|met|read|said|sent|spent|thought|won|written)\b/i],
     title: '現在完成式 have / has + p.p.',
     formula: '主詞 + have/has + 過去分詞 (p.p.)',
+    formulaBlocks: [{ text: '主詞', pos: 'n' }, { text: 'have / has', pos: 'func' }, { text: '過去分詞 (p.p.)', pos: 'v' }],
     summary: '表示「已經做完」、「曾經有過經驗」或「從過去持續到現在」。',
     explain: '跟過去式不一樣：過去式只在講「過去那件事」，現在完成式強調「對現在有影響」或「到目前為止的經驗」（常搭配 already, yet, ever, never, since, for）。',
     examples: [
@@ -68,6 +70,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/\b(used\s+to|didn't\s+use\s+to|did\s+you\s+use\s+to)\b/i],
     title: 'used to + 原形動詞（以前常常…，現在沒有了）',
     formula: '主詞 + used to + 原形動詞',
+    formulaBlocks: [{ text: '主詞', pos: 'n' }, { text: 'used to', pos: 'func' }, { text: '原形動詞', pos: 'v' }],
     summary: '懷念或描述「過去習慣做某事，但現在已經不是這樣了」。',
     explain: '注意不要跟 be used to + V-ing（習慣於…）搞混！沒有 be 動詞的 used to 後面接原形動詞，意思是「以前曾經」。',
     examples: [
@@ -98,6 +101,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/\b(is|are|was|were|be|been)\s+(?:not\s+)?[a-z]+(?:ed|en|built|caught|found|made|told|taken|known|seen|done|locked|hidden|broken|chosen|given|left|lost|sent|sold|spent|written)\b/i],
     title: '被動語態 be + p.p.（被…）',
     formula: '主詞 + be 動詞 + 過去分詞 (p.p.) (+ by 執行者)',
+    formulaBlocks: [{ text: '主詞', pos: 'n' }, { text: 'be 動詞', pos: 'v' }, { text: '過去分詞 (p.p.)', pos: 'v' }, { text: '(by 執行者)', pos: 'func' }],
     summary: '當「事情本身」比「誰做的」更重要，或不知道是誰做的時候用。',
     explain: '遊戲任務提示和影集對話超常見！例如 The door is locked（門鎖住了）、He was caught（他被抓了）。',
     examples: [
@@ -128,6 +132,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/\bif\s+(?:you|i|he|she|we|they|it|there|someone|anyone|this|that)\b/i],
     title: 'If 條件句（如果…就會…）',
     formula: 'If + 現在式子句, 主詞 + will / can + 原形動詞',
+    formulaBlocks: [{ text: 'If', pos: 'func' }, { text: '現在式子句', pos: 'v' }, { text: ',', pos: 'sep' }, { text: '主詞', pos: 'n' }, { text: 'will / can', pos: 'func' }, { text: '原形動詞', pos: 'v' }],
     summary: '表達「如果某個條件成立，接下來會發生什麼事」。',
     explain: '英文最重要的規則之一：就算講的是「未來」的事，If 子句裡面也**不能用 will**，要用**現在簡單式**！',
     examples: [
@@ -158,6 +163,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/\b(?:the|a|an|someone|anyone|people|person|man|woman|thing|things|one)\s+[a-z]+\s+(?:who|which|that)\b/i],
     title: '關係代名詞 who / which / that（用來補充說明名詞）',
     formula: '名詞 + who(人) / which(物) / that(人或物) + 說明子句',
+    formulaBlocks: [{ text: '名詞', pos: 'n' }, { text: 'who / which / that', pos: 'func' }, { text: '說明子句', pos: 'v' }],
     summary: '把兩句話合在一起，像中文的「那個……的（人／東西）」。',
     explain: '先行詞是「人」用 who 或 that；是「事物」用 which 或 that。口語裡 that 最萬用！',
     examples: [
@@ -190,6 +196,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/(ている|てる|でいる|でる|てい|でい)/],
     title: '〜ている（正在… / 持續狀態）',
     formula: '動詞て形 + いる（口語常省略成 〜てる）',
+    formulaBlocks: [{ text: '動詞て形', pos: 'v' }, { text: 'いる / てる', pos: 'func' }],
     summary: '有兩個最常用意思：① 正在做某事 ② 動作做完後一直保持的狀態。',
     explain: '動漫和遊戲裡幾乎都會把 い 省掉變成「〜てる」（例如 食べている → 食べてる、知っている → 知ってる）。注意「知っている（知道）」「住んでいる（住在）」屬於持續狀態。',
     examples: [
@@ -220,6 +227,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/(てしま|でしま|ちゃう|ちゃった|じゃう|じゃった)/],
     title: '〜てしまう / 〜ちゃう（不小心… / 全部做完）',
     formula: '動詞て形 + しまう（口語：てしまう → ちゃう、でしまう → じゃう）',
+    formulaBlocks: [{ text: '動詞て形', pos: 'v' }, { text: 'しまう / ちゃう', pos: 'func' }],
     summary: '表達「糟糕！不小心做了…」的懊惱，或「徹底做完了」。',
     explain: '日劇動漫出場率超高！例如 忘れてしまった → 忘れちゃった（糟糕忘記了）、飲んでしまった → 飲んじゃった（不小心喝掉了）。',
     examples: [
@@ -250,6 +258,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/(てみ|でみ)/],
     title: '〜てみる（試著做做看）',
     formula: '動詞て形 + みる',
+    formulaBlocks: [{ text: '動詞て形', pos: 'v' }, { text: 'みる（試試看）', pos: 'func' }],
     summary: '表示「試試看、嘗試做某個動作看看結果如何」。',
     explain: '非常實用！玩 RPG 遊戲時常看到「開けてみる（試著打開看看）」、「話しかけてみる（試著搭話看看）」。',
     examples: [
@@ -280,6 +289,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/(なければ|なきゃ|ないと)/],
     title: '〜なければいけない / 〜なきゃ（必須、非得…不可）',
     formula: '動詞ない形去い + ければいけない（口語：〜なきゃ / 〜ないと）',
+    formulaBlocks: [{ text: '動詞ない形去い', pos: 'v' }, { text: 'ければいけない / なきゃ', pos: 'func' }],
     summary: '表示「一定要做某件事，不做不行」。',
     explain: '課本教的是長い版「〜なければいけません」，但現實和動漫裡 90% 都說「〜なきゃ」（如 行かなきゃ＝我得走了）或「〜ないと」！',
     examples: [
@@ -310,6 +320,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/(たいです|たくない|たかった|たいな|たいよ|たいんだ|たいの)/],
     title: '〜たい（想要做…）',
     formula: '動詞ます形去ます + たい（像い形容詞一樣變化）',
+    formulaBlocks: [{ text: '動詞ます形去ます', pos: 'v' }, { text: 'たい（想要）', pos: 'adj' }],
     summary: '表達「我想要做某個動作」。',
     explain: '否定是「〜たくない（不想）」，過去式是「〜たかった（原本想）」。注意：講「別人想做」時，日文不能直接用 たい，要改用「〜たがっている」或「〜たいと言っていた」。',
     examples: [
@@ -340,6 +351,7 @@ window.BUILTIN_GRAMMARS = [
     patterns: [/ながら/],
     title: '〜ながら（一邊…一邊…）',
     formula: '動詞ます形去ます + ながら + 主要動作',
+    formulaBlocks: [{ text: '次要動作(ます形)', pos: 'v' }, { text: 'ながら（一邊）', pos: 'func' }, { text: '主要動作', pos: 'v' }],
     summary: '表示同一個人同時做兩個動作，重點在後面的主要動作。',
     explain: '前面放次要的伴隨動作，後面放主要動作。例如「音楽を聞きながら勉強する（一邊聽音樂一邊唸書）」。',
     examples: [

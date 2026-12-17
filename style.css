@@ -175,6 +175,8 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 28px; -
 .wcard .zh { font-size: 15px; margin-top: 4px; }
 .wcard .ex { font-size: 13px; color: #b8c2d8; margin-top: 6px; }
 .wcard .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12px; color: #7f8aa3; gap: 8px; }
+.wcard .foot > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wcard .foot > button { flex-shrink: 0; }
 .sm-btn { border: 1px solid #343d52; background: #232a3b; color: #e5e9f2; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
 .wrong-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(220, 38, 38, 0.22); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4); }
 .time-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #1d2a44; color: #93c5fd; font-variant-numeric: tabular-nums; }
