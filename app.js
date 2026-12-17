@@ -3,6 +3,8 @@ const STORAGE_KEY = 'studyHubLocalV1';
 const SESSION_MAP_KEY = 'studyHubSwipeSessionsV3';
 const NAV_STATE_KEY = 'studyHubLastNavV1';
 const CLOUD_CFG_KEY = 'studyHubCloudCfgV1';
+const BLOCK_CLEARED_KEY = 'studyHubBlockClearedV1';
+const GRAM_MISTAKES_KEY = 'studyHubGramMistakesV1';
 const GIST_FILENAME = 'study-hub-store.json';
 const SRS_DAYS = [0, 1, 2, 4, 7, 15, 30, 60, 120];
 const DAY = 24 * 60 * 60 * 1000;
@@ -55,6 +57,86 @@ let quiz = {
 let gQuiz = {
   title: '', queue: [], idx: 0, picked: null,
 };
+
+function loadBlockCleared() {
+  try { return JSON.parse(localStorage.getItem(BLOCK_CLEARED_KEY) || '{}') || {}; }
+  catch (e) { return {}; }
+}
+function saveBlockCleared(obj) {
+  localStorage.setItem(BLOCK_CLEARED_KEY, JSON.stringify(obj || {}));
+}
+function loadGramMistakes() {
+  try { return JSON.parse(localStorage.getItem(GRAM_MISTAKES_KEY) || '[]') || []; }
+  catch (e) { return []; }
+}
+function addGramMistake(item) {
+  const list = loadGramMistakes();
+  const key = (item.prompt || item.q || '') + '|' + (item.answer || '');
+  if (!list.some((x) => ((x.prompt || x.q || '') + '|' + (x.answer || '')) === key)) {
+    list.unshift({ ...item, savedAt: Date.now() });
+    localStorage.setItem(GRAM_MISTAKES_KEY, JSON.stringify(list.slice(0, 60)));
+  }
+}
+function removeGramMistake(idx) {
+  const list = loadGramMistakes();
+  list.splice(idx, 1);
+  localStorage.setItem(GRAM_MISTAKES_KEY, JSON.stringify(list));
+}
+
+// 全站統一詞性色票對照（🟦名詞 🟥動詞 🟩形容詞 🟧副詞 ⬜功能詞）
+function posClassOf(posStr) {
+  const s = String(posStr || '').toLowerCase();
+  if (!s) return '';
+  if (/動|verb|\bv\.?$/.test(s)) return 'pos-v';
+  if (/名|代名|noun|pron|\bn\.?$/.test(s)) return 'pos-n';
+  if (/形容|adj/.test(s)) return 'pos-adj';
+  if (/副|adv/.test(s)) return 'pos-adv';
+  if (/介系|連接|助詞|冠詞|片語|功能|prep|conj|phrase/.test(s)) return 'pos-func';
+  return '';
+}
+
+let toastEl = null, toastTimer = null;
+function showToast(msg) {
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.className = 'app-toast';
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+}
+
+// 🗣️ 主動輸出：一鍵打包 5 個單字成情境對話演練指令
+function copyRoleplayPrompt(entries, title) {
+  if (!entries || !entries.length) return showToast('目前沒有可以練習的單字喔！');
+  const sorted = entries.slice().sort((a, b) => {
+    const lDiff = (b[1].srs?.lapses || 0) - (a[1].srs?.lapses || 0);
+    if (lDiff !== 0) return lDiff;
+    return (b[1].addedAt || 0) - (a[1].addedAt || 0);
+  }).slice(0, 5);
+  const wordsText = sorted.map(([, w], i) => `${i + 1}. ${w.word}${w.reading ? `（${w.reading}）` : ''} — ${w.zh}${w.example_en ? `（原句：${w.example_en}）` : ''}`).join('\n');
+  const prompt = `請當我的親切外語口說家教！我最近在看「${title || '追劇與遊戲'}」時學了這幾個單字：\n${wordsText}\n\n請幫我設計一個輕鬆的生活或遊戲情境角色扮演：\n1. 一次只問我一句話，引導我用上面其中 1 個單字造句回答。\n2. 我回答後，請用繁體中文指出哪裡可以更自然，並給我一句母語者會說的示範。\n3. 我們先從第 1 個字開始！`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(prompt).then(
+      () => showToast('✅ 已複製 5 字情境對話指令！貼給 Gemini／ChatGPT 就能開練'),
+      () => promptFallbackCopy(prompt),
+    );
+  } else {
+    promptFallbackCopy(prompt);
+  }
+}
+
+function promptFallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); showToast('✅ 已複製情境對話指令！貼給 AI 就能開練'); }
+  catch (e) { alert('請手動複製：\n\n' + text); }
+  ta.remove();
+}
 
 // ---------------- 基礎工具 ----------------
 function loadLocal() {
@@ -998,6 +1080,16 @@ function renderHome() {
         <div class="q-info"><div class="q-title">核心語感寶典（核心字／語塊／字根／語氣／連音）</div><div class="q-sub">40 個高頻通用核心 · 學一個勝過死背幾百字</div></div>
         <div class="q-chev">›</div>
       </div>
+      <div class="q-row" id="homeToBlocks">
+        <div class="q-ico">🧱</div>
+        <div class="q-info"><div class="q-title">色塊積木基礎文法（9 單元從零打底）</div><div class="q-sub">已通關 ${Object.keys(loadBlockCleared()).length} / ${(window.BLOCK_UNITS || []).length} 單元 · 點積木拼句練語序</div></div>
+        <div class="q-chev">›</div>
+      </div>
+      ${totalWords ? `<div class="q-row" id="homeRoleplay">
+        <div class="q-ico">🗣️</div>
+        <div class="q-info"><div class="q-title">帶 5 個字去練情境對話（主動輸出）</div><div class="q-sub">一鍵複製指令，貼給 Gemini／ChatGPT 馬上角色扮演造句</div></div>
+        <div class="q-chev">📋</div>
+      </div>` : ''}
     </div>
 
     <div class="sec-title"><span>🕒 近期內容</span><button class="sm-btn" id="homeToFolders">查看全部資料夾 ›</button></div>
@@ -1024,6 +1116,10 @@ function renderHome() {
   if (hf) hf.onclick = () => go('folders', 'folderList', {});
   const hc = document.getElementById('homeToCore');
   if (hc) hc.onclick = () => go('grammar', 'coreList', {});
+  const hb = document.getElementById('homeToBlocks');
+  if (hb) hb.onclick = () => go('grammar', 'blockList', {});
+  const hr = document.getElementById('homeRoleplay');
+  if (hr) hr.onclick = () => copyRoleplayPrompt(getWordEntries(false), '近期單字');
 }
 
 // ---------------- 頁面 2：📂 資料夾（第 1 層：資料夾列表 ＋ FLIP 篩選）----------------
@@ -1235,6 +1331,10 @@ function renderWordSet() {
         <div class="a-ico">📝</div>
         <div><div class="a-name">測試</div><div class="a-desc">四選一選擇題（外語 ↔ 中文雙向切換）</div></div>
       </button>
+      <button class="action-tile" id="actRoleplay">
+        <div class="a-ico">🗣️</div>
+        <div><div class="a-name">帶這份單字去練情境對話</div><div class="a-desc">一鍵複製 5 字角色扮演指令，練習主動造句輸出</div></div>
+      </button>
     </div>
 
     <div class="sec-title">
@@ -1274,6 +1374,7 @@ function renderWordSet() {
   if (ar) ar.onclick = () => startWordPractice(setId, { resume: true });
   document.getElementById('actFlashcards').onclick = () => openModeSheet(setId);
   document.getElementById('actQuiz').onclick = () => startWordQuiz(setId);
+  document.getElementById('actRoleplay').onclick = () => copyRoleplayPrompt(list, info.title);
   document.getElementById('wsSortBtn').onclick = () => {
     setSort = setSort === 'timeline' ? 'newest' : 'timeline';
     renderWordSet();
@@ -1287,10 +1388,12 @@ function wordItemCard(key, w, isKnown) {
   const tStr = fmtTime(w.t);
   const scenes = wordAllScenes(w);
   const grams = matchedGrammarsForText(scenes.map((s) => s.text).join(' '), lang);
+  const pCls = posClassOf(w.pos);
 
   return `<div class="wcard">
     <div class="top">
       ${tStr ? `<span class="time-tag">⏱ ${tStr}</span>` : ''}
+      ${w.pos ? `<span class="pos-chip ${pCls}">${esc(w.pos)}</span>` : ''}
       <span class="w">${esc(w.word)}</span>
       ${w.reading ? `<span class="rd">${esc(w.reading)}</span>` : ''}
       <button class="sm-btn" data-say="${esc(w.reading || w.word)}" data-lang="${lang}">🔊</button>
@@ -1407,7 +1510,7 @@ function renderWordPractice() {
           <div class="stamp no">${isBrowse ? '← 上一張' : '✕ 不會'}</div>
           <div class="flip-inner ${i === 0 && prac.flipped ? 'flipped' : ''}">
             <div class="face front">
-              <span class="badge ${lang === 'ja' ? 'ja' : ''}">${esc(w.pos || (lang === 'ja' ? '日文' : '英文'))}</span>
+              <span class="badge ${posClassOf(w.pos) || (lang === 'ja' ? 'ja' : '')}">${esc(w.pos || (lang === 'ja' ? '日文' : '英文'))}</span>
               <div class="big-word">${esc(w.word)}</div>
               ${w.reading ? `<div class="reading">${esc(w.reading)}</div>` : ''}
               ${w.phonetic ? `<div class="phonetic">${esc(w.phonetic)}</div>` : ''}
@@ -1585,12 +1688,13 @@ function renderWordQuiz() {
   if (qn) qn.onclick = () => { quiz.idx++; prepareQuizOptions(); renderWordQuiz(); };
 }
 
-// ---------------- 頁面 3：📖 文法＆💡核心字圖解 ----------------
+// ---------------- 頁面 3：🧱 積木打底 ／ 📖 進階文法 ／ 💡 核心寶典 ----------------
 function grammarTopSwitchHtml(active) {
   return `<div class="filter-bar" style="margin-bottom:10px">
     <div class="seg" id="gramCoreSeg">
       <div class="seg-thumb"></div>
-      <button data-val="grammarFolders">📖 文法句型</button>
+      <button data-val="blockList">🧱 積木打底</button>
+      <button data-val="grammarFolders">📖 進階文法</button>
       <button data-val="coreList">💡 核心寶典</button>
     </div>
   </div>`;
@@ -1638,6 +1742,329 @@ function renderGrammarFolders() {
   });
   appEl.querySelectorAll('[data-gfolder]').forEach((el) => {
     el.onclick = () => go('grammar', 'grammarFolderDetail', { folder: el.dataset.gfolder });
+  });
+}
+
+// ---------------- 🧱 色塊積木基礎文法（9 單元 ＋ 拼積木過關測驗 ＋ 文法錯題本）----------------
+function posLegendHtml() {
+  return `<div class="pos-legend">
+    <span class="pos-chip pos-n">🟦 名詞/代名詞</span>
+    <span class="pos-chip pos-v">🟥 動詞</span>
+    <span class="pos-chip pos-adj">🟩 形容詞</span>
+    <span class="pos-chip pos-adv">🟧 副詞</span>
+    <span class="pos-chip pos-func">⬜ 介系詞/功能詞</span>
+  </div>`;
+}
+
+function renderBlockList() {
+  const units = Array.isArray(window.BLOCK_UNITS) ? window.BLOCK_UNITS : [];
+  const cleared = loadBlockCleared();
+  const mistakes = loadGramMistakes();
+  const stages = [];
+  const stageMap = new Map();
+  for (const u of units) {
+    if (!stageMap.has(u.stage)) {
+      const s = { name: u.stage, items: [] };
+      stageMap.set(u.stage, s);
+      stages.push(s);
+    }
+    stageMap.get(u.stage).items.push(u);
+  }
+
+  appEl.innerHTML = `<div class="wrap">
+    ${grammarTopSwitchHtml('blockList')}
+    ${posLegendHtml()}
+    ${mistakes.length ? `<div class="q-list" style="margin-bottom:12px">
+      <div class="q-row" id="openGramMistakes" style="border-color:#dc2626;background:rgba(127,29,29,0.25)">
+        <div class="q-ico">🔥</div>
+        <div class="q-info"><div class="q-title">文法錯題本（${mistakes.length} 題待加強）</div><div class="q-sub">自動收集你答錯的文法與拼句題，考前專攻</div></div>
+        <div class="q-chev">›</div>
+      </div>
+    </div>` : ''}
+    ${stages.map((st) => `
+      <div class="sec-title"><span>${esc(st.name)}</span></div>
+      <div class="q-list">
+        ${st.items.map((u) => `
+          <div class="q-row" data-bunit="${esc(u.id)}">
+            <div class="q-ico" style="font-size:15px;font-weight:900;color:#93c5fd">${esc(u.id)}</div>
+            <div class="q-info">
+              <div class="q-title">${esc(u.title)} ${cleared[u.id] ? '<span class="unit-done">🏆 已通關</span>' : ''}</div>
+              <div class="q-sub">${esc(u.oneLiner.slice(0, 38))}…</div>
+            </div>
+            <div class="q-chev">›</div>
+          </div>`).join('')}
+      </div>`).join('')}
+  </div>`;
+
+  bindGrammarTopSwitch('blockList');
+  const om = document.getElementById('openGramMistakes');
+  if (om) om.onclick = () => go('grammar', 'gramMistakes', {});
+  appEl.querySelectorAll('[data-bunit]').forEach((el) => {
+    el.onclick = () => go('grammar', 'blockUnit', { id: el.dataset.bunit });
+  });
+}
+
+function renderBlockUnit() {
+  const u = (window.BLOCK_UNITS || []).find((x) => x.id === nav.params.id);
+  if (!u) return go('grammar', 'blockList', {});
+  const cleared = loadBlockCleared()[u.id];
+
+  appEl.innerHTML = `<div class="wrap">
+    <div class="sub-nav">
+      <button class="back-btn" id="buBack">← 返回積木路線圖</button>
+      ${cleared ? '<span class="unit-done">🏆 已通關</span>' : `<span class="muted">${esc(u.id)}</span>`}
+    </div>
+
+    <h1 style="margin:4px 0 10px;font-size:21px;font-weight:800">${esc(u.id)} · ${esc(u.title)}</h1>
+
+    <div class="wcard" style="border-color:#2f4370;background:#161f33">
+      <div style="font-size:12px;font-weight:800;color:#93c5fd;margin-bottom:4px">① 一句話秒懂</div>
+      <div style="font-size:15px;line-height:1.6;color:#eef1f7">${esc(u.oneLiner)}</div>
+    </div>
+
+    <div class="wcard">
+      <div style="font-size:12px;font-weight:800;color:#93c5fd;margin-bottom:8px">② 積木公式（記住色塊順序）</div>
+      <div class="block-row">
+        ${u.formula.map((b) => (b.pos === 'sep' ? `<span class="blk-sep">${esc(b.text)}</span>` : `<span class="blk pos-${b.pos}" style="cursor:default">${esc(b.text)}</span>`)).join('')}
+      </div>
+    </div>
+
+    <div class="wcard">
+      <div style="font-size:12px;font-weight:800;color:#93c5fd;margin-bottom:8px">③ 台詞拆解（點任何色塊看意思、可一鍵收進單字本）</div>
+      ${u.lines.map((line, li) => {
+        const fullSent = line.tokens.map((t) => t.w).join(' ');
+        return `<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #242c3f">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <span class="muted">${esc(line.zh)}</span>
+            <button class="sm-btn" data-say="${esc(fullSent)}" data-lang="en">🔊 唸整句</button>
+          </div>
+          <div class="block-row">
+            ${line.tokens.map((t, ti) => `<button class="blk pos-${t.pos}" data-tok="${li}:${ti}">${esc(t.w)}</button>`).join('')}
+          </div>
+          <div id="tokPop_${li}"></div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <div class="set-actions" style="margin-top:8px">
+      <button class="action-tile" id="buStartQuiz" style="border-color:#3b82f6;background:#1a2748">
+        <div class="a-ico">🧩</div>
+        <div><div class="a-name">④ 迷你過關測驗（${u.quizzes.length} 題互動積木）</div><div class="a-desc">點出詞性＋點擊打散積木拼出正確句子，過關即點亮徽章！</div></div>
+      </button>
+    </div>
+  </div>`;
+
+  document.getElementById('buBack').onclick = () => go('grammar', 'blockList', {});
+  appEl.querySelectorAll('[data-say]').forEach((b) => { b.onclick = () => speak(b.dataset.say, 'en'); });
+  appEl.querySelectorAll('[data-tok]').forEach((btn) => {
+    btn.onclick = () => {
+      const [li, ti] = btn.dataset.tok.split(':').map(Number);
+      const line = u.lines[li], tok = line.tokens[ti];
+      const meta = (window.POS_META || {})[tok.pos] || { label: '單字' };
+      const fullSent = line.tokens.map((t) => t.w).join(' ');
+      speak(tok.w, 'en');
+      const pop = document.getElementById(`tokPop_${li}`);
+      pop.innerHTML = `<div class="token-pop">
+        <div><span class="pos-chip pos-${tok.pos}">${esc(meta.label)}</span> <b>${esc(tok.w)}</b> — ${esc(tok.zh)}</div>
+        <button class="sm-btn" id="addTokBtn_${li}" style="background:#2563eb;border-color:#2563eb;color:#fff;flex-shrink:0">＋單字本</button>
+      </div>`;
+      document.getElementById(`addTokBtn_${li}`).onclick = () => {
+        const cleanW = tok.w.replace(/[^a-zA-Z']/g, '').toLowerCase();
+        if (!cleanW) return;
+        if (!state.words[cleanW]) {
+          state.words[cleanW] = {
+            word: cleanW, lang: 'en', reading: '', phonetic: '', pos: meta.label,
+            zh: tok.zh, explain_zh: `來自基礎文法 ${u.id}：${u.title}`,
+            example_en: fullSent, example_zh: line.zh,
+            examples: [{ text: fullSent, zh: line.zh, source: `🧱 ${u.id} ${u.title}`, t: null }],
+            episodeId: null, episodeTitle: `🧱 ${u.id} ${u.title}`, url: '', t: null,
+            origin: 'manual', addedAt: Date.now(), updatedAt: Date.now(),
+            srs: { box: 0, due: Date.now(), reviews: 0, lapses: 0 },
+          };
+          saveLocal();
+          syncWithHub(true);
+          showToast(`✅ 已將「${cleanW}」加入單字本！`);
+        } else {
+          showToast(`「${cleanW}」已經在單字本裡了`);
+        }
+      };
+    };
+  });
+  document.getElementById('buStartQuiz').onclick = () => {
+    bQuiz = { unit: u, idx: 0, wrongCnt: 0, pickedIdx: null, tray: [], pool: [], checked: null };
+    prepareBlockQuizStep();
+    go('grammar', 'blockQuiz', { id: u.id });
+  };
+}
+
+let bQuiz = { unit: null, idx: 0, wrongCnt: 0, pickedIdx: null, tray: [], pool: [], checked: null };
+
+function prepareBlockQuizStep() {
+  bQuiz.pickedIdx = null;
+  bQuiz.tray = [];
+  bQuiz.checked = null;
+  const q = bQuiz.unit && bQuiz.unit.quizzes[bQuiz.idx];
+  if (q && q.type === 'build') {
+    bQuiz.pool = shuffle(q.blocks.map((b, i) => ({ ...b, uid: i })));
+  } else {
+    bQuiz.pool = [];
+  }
+}
+
+function renderBlockQuiz() {
+  const u = bQuiz.unit;
+  if (!u) return go('grammar', 'blockList', {});
+  const backUnit = () => go('grammar', 'blockUnit', { id: u.id });
+
+  if (bQuiz.idx >= u.quizzes.length) {
+    const cleared = loadBlockCleared();
+    cleared[u.id] = Date.now();
+    saveBlockCleared(cleared);
+    appEl.innerHTML = `<div class="wrap">
+      <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 通關！</span><span></span></div>
+      <div class="empty">
+        <div class="emoji">🏆</div>
+        <h2>${esc(u.id)} · ${esc(u.title)} 過關！</h2>
+        <p>${bQuiz.wrongCnt ? `過程中有 ${bQuiz.wrongCnt} 題答錯，已自動收進「🔥 文法錯題本」方便複習。` : '全對一次通關，太強了！'}</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <button class="btn-pri" id="bqList">繼續下一單元 →</button>
+          <button class="btn-pri" style="background:#273045" id="bqBack">回本單元</button>
+        </div>
+      </div>
+    </div>`;
+    document.getElementById('bqExit').onclick = backUnit;
+    document.getElementById('bqBack').onclick = backUnit;
+    document.getElementById('bqList').onclick = () => go('grammar', 'blockList', {});
+    return;
+  }
+
+  const q = u.quizzes[bQuiz.idx];
+  const pct = Math.round((bQuiz.idx / u.quizzes.length) * 100);
+
+  if (q.type === 'pick') {
+    appEl.innerHTML = `<div class="quiz-wrap">
+      <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 過關測驗 ${bQuiz.idx + 1} / ${u.quizzes.length}</span><span></span></div>
+      <div class="prog"><div style="width:${pct}%"></div></div>
+      <div class="quiz-q">
+        <div style="font-size:17px;font-weight:800">${esc(q.prompt)}</div>
+        <div class="phonetic" style="margin-top:6px">${esc(q.zh)}</div>
+        <div class="block-row" style="justify-content:center;margin-top:16px">
+          ${q.tokens.map((t, i) => {
+            let cls = 'blk pos-func';
+            if (bQuiz.pickedIdx !== null) {
+              if (i === q.ansIndex) cls = `blk pos-${t.pos}`;
+              else if (i === bQuiz.pickedIdx) cls = 'blk pos-v';
+            }
+            return `<button class="${cls}" data-pick="${i}" ${bQuiz.pickedIdx !== null ? 'disabled' : ''}>${esc(t.w)}</button>`;
+          }).join('')}
+        </div>
+      </div>
+      ${bQuiz.pickedIdx !== null ? `<div class="quiz-fb">
+        <div><b>${bQuiz.pickedIdx === q.ansIndex ? '✅ 答對了！' : '❌ 答錯了，已收進文法錯題本：'}</b></div>
+        <div style="margin-top:4px">${esc(q.explain)}</div>
+        <button class="quiz-next" id="bqNext">下一題 →</button>
+      </div>` : ''}
+    </div>`;
+
+    document.getElementById('bqExit').onclick = backUnit;
+    appEl.querySelectorAll('[data-pick]').forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.pick);
+        bQuiz.pickedIdx = i;
+        const sent = q.tokens.map((t) => t.w).join(' ');
+        if (i !== q.ansIndex) {
+          bQuiz.wrongCnt++;
+          addGramMistake({ unit: `${u.id} ${u.title}`, prompt: q.prompt, answer: `${sent}（答案：${q.tokens[q.ansIndex].w}）`, explain: q.explain });
+        }
+        speak(sent, 'en');
+        renderBlockQuiz();
+      };
+    });
+    const n = document.getElementById('bqNext');
+    if (n) n.onclick = () => { bQuiz.idx++; prepareBlockQuizStep(); renderBlockQuiz(); };
+    return;
+  }
+
+  // build 題型：點打散積木拼出正確語序
+  const usedIds = new Set(bQuiz.tray.map((x) => x.uid));
+  const correctSent = q.blocks.map((b) => b.w).join(' ');
+
+  appEl.innerHTML = `<div class="quiz-wrap">
+    <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 拼積木 ${bQuiz.idx + 1} / ${u.quizzes.length}</span><span></span></div>
+    <div class="prog"><div style="width:${pct}%"></div></div>
+    <div class="quiz-q">
+      <div style="font-size:17px;font-weight:800">${esc(q.prompt)}</div>
+      <div class="phonetic" style="margin-top:4px">${esc(q.zh)}</div>
+    </div>
+    <div class="build-tray ${bQuiz.checked === true ? 'ok' : bQuiz.checked === false ? 'no' : ''}" id="bTray">
+      ${bQuiz.tray.length
+        ? bQuiz.tray.map((b, i) => `<button class="blk pos-${b.pos}" data-rm="${i}" ${bQuiz.checked !== null ? 'disabled' : ''}>${esc(b.w)}</button>`).join('')
+        : '<span class="muted" style="font-size:13px">點擊下方色塊積木依序拼成句子…</span>'}
+    </div>
+    <div class="block-row" style="justify-content:center;margin-bottom:14px">
+      ${bQuiz.pool.map((b) => `<button class="blk pos-${b.pos} ${usedIds.has(b.uid) ? 'used' : ''}" data-add="${b.uid}" ${bQuiz.checked !== null ? 'disabled' : ''}>${esc(b.w)}</button>`).join('')}
+    </div>
+    ${bQuiz.checked === null ? `<button class="quiz-next" id="bqCheck" ${bQuiz.tray.length < q.blocks.length ? 'disabled' : ''} style="${bQuiz.tray.length < q.blocks.length ? 'opacity:.45' : ''}">檢查答案</button>` : `
+      <div class="quiz-fb">
+        <div><b>${bQuiz.checked ? '✅ 拼對了！' : '❌ 順序不對，已收進文法錯題本：'}</b></div>
+        <div style="margin-top:4px;font-weight:700;color:#fff">${esc(correctSent)}</div>
+        <div style="margin-top:4px">${esc(q.explain)}</div>
+        <button class="quiz-next" id="bqNext">下一題 →</button>
+      </div>`}
+  </div>`;
+
+  document.getElementById('bqExit').onclick = backUnit;
+  appEl.querySelectorAll('[data-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const uid = Number(btn.dataset.add);
+      const item = bQuiz.pool.find((x) => x.uid === uid);
+      if (item) { bQuiz.tray.push(item); renderBlockQuiz(); }
+    };
+  });
+  appEl.querySelectorAll('[data-rm]').forEach((btn) => {
+    btn.onclick = () => { bQuiz.tray.splice(Number(btn.dataset.rm), 1); renderBlockQuiz(); };
+  });
+  const ck = document.getElementById('bqCheck');
+  if (ck) {
+    ck.onclick = () => {
+      const userSent = bQuiz.tray.map((x) => x.w).join(' ');
+      bQuiz.checked = userSent === correctSent;
+      if (!bQuiz.checked) {
+        bQuiz.wrongCnt++;
+        addGramMistake({ unit: `${u.id} ${u.title}`, prompt: q.prompt, answer: correctSent, explain: q.explain });
+      }
+      speak(correctSent, 'en');
+      renderBlockQuiz();
+    };
+  }
+  const n = document.getElementById('bqNext');
+  if (n) n.onclick = () => { bQuiz.idx++; prepareBlockQuizStep(); renderBlockQuiz(); };
+}
+
+function renderGramMistakes() {
+  const list = loadGramMistakes();
+  appEl.innerHTML = `<div class="wrap">
+    <div class="sub-nav">
+      <button class="back-btn" id="gmBack">← 返回積木文法</button>
+      <span class="muted">共 ${list.length} 題</span>
+    </div>
+    <h1 style="margin:4px 0 12px;font-size:20px;font-weight:800">🔥 文法錯題本</h1>
+    ${list.length ? list.map((m, i) => `<div class="wcard">
+      <div class="top"><span class="wrong-tag">${esc(m.unit || '文法錯題')}</span></div>
+      <div class="zh" style="font-weight:700;margin-top:6px">${esc(m.prompt || m.q || '')}</div>
+      <div class="g-formula" style="color:#86efac">正確：${esc(m.answer || '')}</div>
+      <div class="muted">${esc(m.explain || '')}</div>
+      <div class="foot">
+        <button class="sm-btn" data-say="${esc(m.answer || '')}" data-lang="${/[\u3040-\u30FF]/.test(m.answer || '') ? 'ja' : 'en'}">🔊 聽正確句</button>
+        <button class="sm-btn" data-rmm="${i}">✅ 我弄懂了</button>
+      </div>
+    </div>`).join('') : '<div class="empty"><div class="emoji">🎉</div><h2>文法錯題本已經清空！</h2></div>'}
+  </div>`;
+
+  document.getElementById('gmBack').onclick = () => go('grammar', 'blockList', {});
+  appEl.querySelectorAll('[data-say]').forEach((b) => { b.onclick = () => speak(b.dataset.say, b.dataset.lang); });
+  appEl.querySelectorAll('[data-rmm]').forEach((b) => {
+    b.onclick = () => { removeGramMistake(Number(b.dataset.rmm)); renderGramMistakes(); };
   });
 }
 
@@ -1954,9 +2381,13 @@ function renderGrammarQuiz() {
     b.onclick = () => {
       const i = Number(b.dataset.gqi);
       gQuiz.picked = i;
-      if (!item.opts[i].correct) gQuiz.queue.splice(Math.min(gQuiz.queue.length, gQuiz.idx + 3), 0, item);
       const ans = (item.opts.find((o) => o.correct) || {}).text || '';
-      speak(item.q.includes('___') ? item.q.replace('___', ans) : ans, lang);
+      const fullSent = item.q.includes('___') ? item.q.replace('___', ans) : ans;
+      if (!item.opts[i].correct) {
+        gQuiz.queue.splice(Math.min(gQuiz.queue.length, gQuiz.idx + 3), 0, item);
+        addGramMistake({ unit: item.grammar.title, prompt: `${item.q}（${item.zh}）`, answer: fullSent, explain: item.explain });
+      }
+      speak(fullSent, lang);
       renderGrammarQuiz();
     };
   });
@@ -1984,6 +2415,8 @@ function renderStats() {
       <div class="sbox"><div class="n">${streak(state.stats)} 天</div><div class="l">連續學習</div></div>
       <div class="sbox"><div class="n">${en}</div><div class="l">🇺🇸 英文單字</div></div>
       <div class="sbox"><div class="n">${ja}</div><div class="l">🇯🇵 日文單字</div></div>
+      <div class="sbox"><div class="n">${Object.keys(loadBlockCleared()).length} / ${(window.BLOCK_UNITS || []).length}</div><div class="l">🧱 積木文法通關</div></div>
+      <div class="sbox"><div class="n">${loadGramMistakes().length}</div><div class="l">🔥 文法待加強</div></div>
     </div>
     <div class="sec-title"><span>🔍 全部單字搜尋</span><span class="muted">共 ${list.length} 個</span></div>
     <input type="search" class="search" id="stSearch" placeholder="搜尋單字、假名、中文、影片/遊戲…" value="${esc(statsSearch)}">
@@ -2033,6 +2466,10 @@ function render() {
     case 'grammarFolderDetail': return renderGrammarFolderDetail();
     case 'grammarSet': return renderGrammarSet();
     case 'grammarQuiz': return renderGrammarQuiz();
+    case 'blockList': return renderBlockList();
+    case 'blockUnit': return renderBlockUnit();
+    case 'blockQuiz': return renderBlockQuiz();
+    case 'gramMistakes': return renderGramMistakes();
     case 'coreList': return renderCoreList();
     case 'coreDetail': return renderCoreDetail();
     case 'stats': return renderStats();
@@ -2045,7 +2482,7 @@ document.querySelectorAll('#tabbar button').forEach((b) => {
     const t = b.dataset.tab;
     if (t === 'home') go('home', 'home');
     else if (t === 'folders') go('folders', 'folderList');
-    else if (t === 'grammar') go('grammar', 'grammarFolders');
+    else if (t === 'grammar') go('grammar', 'blockList');
     else go('stats', 'stats');
   };
 });

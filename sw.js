@@ -1,12 +1,13 @@
-const CACHE = 'study-hub-v16';
+const CACHE = 'study-hub-v17';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=16',
-  './grammar-data.js?v=16',
-  './core-concepts.js?v=16',
-  './core-modules.js?v=16',
-  './app.js?v=16',
+  './style.css?v=17',
+  './grammar-data.js?v=17',
+  './block-grammar.js?v=17',
+  './core-concepts.js?v=17',
+  './core-modules.js?v=17',
+  './app.js?v=17',
   './manifest.webmanifest',
   './icon.svg',
 ];
