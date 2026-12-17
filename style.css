@@ -168,13 +168,13 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 28px; -
 
 /* 單字卡與時間軸清單 */
 .search { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid #2b3347; background: #161a24; color: #fff; font-size: 14px; margin-bottom: 10px; }
-.wcard { background: #1a1f2b; border: 1px solid #252c3d; border-radius: 14px; padding: 14px; margin-bottom: 10px; }
-.wcard .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wcard { background: #1a1f2b; border: 1px solid #252c3d; border-radius: 14px; padding: 14px; margin-bottom: 10px; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.wcard .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .wcard .w { font-size: 19px; font-weight: 800; }
 .wcard .rd { color: #f9a8d4; font-size: 14px; }
 .wcard .zh { font-size: 15px; margin-top: 4px; }
-.wcard .ex { font-size: 13px; color: #b8c2d8; margin-top: 6px; }
-.wcard .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12px; color: #7f8aa3; gap: 8px; }
+.wcard .ex { font-size: 13px; color: #b8c2d8; margin-top: 6px; overflow-wrap: anywhere; word-break: break-word; }
+.wcard .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12px; color: #7f8aa3; gap: 8px; max-width: 100%; min-width: 0; overflow: hidden; }
 .wcard .foot > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wcard .foot > button { flex-shrink: 0; }
 .sm-btn { border: 1px solid #343d52; background: #232a3b; color: #e5e9f2; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
@@ -187,11 +187,15 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 28px; -
 
 /* 文法卡片 */
 .g-formula { background: #111520; border: 1px solid #28334a; border-radius: 10px; padding: 8px 12px; font-size: 13px; color: #93c5fd; font-weight: 700; margin: 8px 0; }
-.g-ex { background: #131722; border-radius: 10px; padding: 8px 10px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.g-ex { background: #131722; border-radius: 10px; padding: 8px 10px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; max-width: 100%; min-width: 0; }
+.g-ex > div { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.g-ex > button { flex-shrink: 0; }
 .g-ex.real { background: #151e30; border: 1px solid #2b3f66; }
-.scene-box { margin-top: 8px; background: #131824; border: 1px solid #243049; border-radius: 10px; padding: 8px 10px; }
+.scene-box { margin-top: 8px; background: #131824; border: 1px solid #243049; border-radius: 10px; padding: 8px 10px; max-width: 100%; overflow: hidden; }
 .scene-head { font-size: 12px; font-weight: 700; color: #93c5fd; margin-bottom: 5px; }
-.scene-item { font-size: 13px; color: #dce3f2; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.scene-item { font-size: 13px; color: #dce3f2; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.scene-item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.scene-item > button { flex-shrink: 0; }
 .scene-item:first-of-type { border-top: none; padding-top: 0; }
 .gram-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .gram-pill { border: 1px solid #2f4370; background: #18233d; color: #93c5fd; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; }

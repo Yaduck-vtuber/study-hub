@@ -1,8 +1,8 @@
-const CACHE = 'study-hub-v18';
+const CACHE = 'study-hub-v19';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=18',
+  './style.css?v=19',
   './grammar-data.js?v=18',
   './block-grammar.js?v=18',
   './core-concepts.js?v=18',
