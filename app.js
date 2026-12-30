@@ -1822,6 +1822,11 @@ function renderBlockUnit() {
       <div style="font-size:15px;line-height:1.6;color:#eef1f7">${esc(u.oneLiner)}</div>
     </div>
 
+    ${u.trap ? `<div class="wcard" style="border-color:rgba(217,119,6,0.55);background:rgba(120,53,15,0.18)">
+      <div style="font-size:12px;font-weight:800;color:#fcd34d;margin-bottom:4px">⚠️ 實戰地雷（台灣人最常踩的坑）</div>
+      <div style="font-size:14px;line-height:1.6;color:#fef3c7">${esc(u.trap)}</div>
+    </div>` : ''}
+
     <div class="wcard">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
         <span style="font-size:12px;font-weight:800;color:#93c5fd">② 積木公式（記住色塊順序）</span>
@@ -1852,7 +1857,7 @@ function renderBlockUnit() {
     <div class="set-actions" style="margin-top:8px">
       <button class="action-tile" id="buStartQuiz" style="border-color:#3b82f6;background:#1a2748">
         <div class="a-ico">🧩</div>
-        <div><div class="a-name">④ 迷你過關測驗（${u.quizzes.length} 題互動積木）</div><div class="a-desc">點出詞性＋點擊打散積木拼出正確句子，過關即點亮徽章！</div></div>
+        <div><div class="a-name">④ 迷你過關測驗（${u.quizzes.length} 題實戰演練）</div><div class="a-desc">實戰地雷抓錯、固定搭檔填空＋拼積木，過關即點亮徽章！</div></div>
       </button>
     </div>
   </div>`;
@@ -1894,23 +1899,27 @@ function renderBlockUnit() {
     };
   });
   document.getElementById('buStartQuiz').onclick = () => {
-    bQuiz = { unit: u, idx: 0, wrongCnt: 0, pickedIdx: null, tray: [], pool: [], checked: null };
+    bQuiz = { unit: u, idx: 0, wrongCnt: 0, pickedIdx: null, tray: [], pool: [], choiceOpts: [], checked: null };
     prepareBlockQuizStep();
     go('grammar', 'blockQuiz', { id: u.id });
   };
 }
 
-let bQuiz = { unit: null, idx: 0, wrongCnt: 0, pickedIdx: null, tray: [], pool: [], checked: null };
+let bQuiz = { unit: null, idx: 0, wrongCnt: 0, pickedIdx: null, tray: [], pool: [], choiceOpts: [], checked: null };
 
 function prepareBlockQuizStep() {
   bQuiz.pickedIdx = null;
   bQuiz.tray = [];
   bQuiz.checked = null;
+  bQuiz.choiceOpts = [];
   const q = bQuiz.unit && bQuiz.unit.quizzes[bQuiz.idx];
   if (q && q.type === 'build') {
     bQuiz.pool = shuffle(q.blocks.map((b, i) => ({ ...b, uid: i })));
   } else {
     bQuiz.pool = [];
+  }
+  if (q && q.type === 'choice') {
+    bQuiz.choiceOpts = shuffle((q.opts || []).map((text, idx) => ({ text, correct: idx === q.ans })));
   }
 }
 
@@ -1974,8 +1983,10 @@ function renderBlockQuiz() {
   const pct = Math.round((bQuiz.idx / u.quizzes.length) * 100);
 
   if (q.type === 'pick') {
+    const rawSent = q.tokens.map((t) => t.w).join(' ');
+    const showFix = q.speakText && q.speakText.trim() !== rawSent.trim();
     appEl.innerHTML = `<div class="quiz-wrap">
-      <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 過關測驗 ${bQuiz.idx + 1} / ${u.quizzes.length}</span><span></span></div>
+      <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 實戰抓錯 ${bQuiz.idx + 1} / ${u.quizzes.length}</span><span></span></div>
       <div class="prog"><div style="width:${pct}%"></div></div>
       <div class="quiz-q">
         <div style="font-size:17px;font-weight:800">${esc(q.prompt)}</div>
@@ -1983,16 +1994,23 @@ function renderBlockQuiz() {
         <div class="block-row" style="justify-content:center;margin-top:16px">
           ${q.tokens.map((t, i) => {
             let cls = 'blk pos-func';
+            let extraStyle = '';
             if (bQuiz.pickedIdx !== null) {
-              if (i === q.ansIndex) cls = `blk pos-${t.pos}`;
-              else if (i === bQuiz.pickedIdx) cls = 'blk pos-v';
+              if (i === q.ansIndex) {
+                cls = `blk pos-${t.pos}`;
+                extraStyle = 'box-shadow:0 0 0 2px #4ade80;';
+              } else if (i === bQuiz.pickedIdx) {
+                cls = 'blk pos-v';
+                extraStyle = 'opacity:0.75;text-decoration:line-through;';
+              }
             }
-            return `<button class="${cls}" data-pick="${i}" ${bQuiz.pickedIdx !== null ? 'disabled' : ''}>${esc(t.w)}</button>`;
+            return `<button class="${cls}" style="${extraStyle}" data-pick="${i}" ${bQuiz.pickedIdx !== null ? 'disabled' : ''}>${esc(t.w)}</button>`;
           }).join('')}
         </div>
       </div>
       ${bQuiz.pickedIdx !== null ? `<div class="quiz-fb">
-        <div><b>${bQuiz.pickedIdx === q.ansIndex ? '✅ 答對了！' : '❌ 答錯了，已收進文法錯題本：'}</b></div>
+        <div><b>${bQuiz.pickedIdx === q.ansIndex ? '✅ 抓到了！答對！' : '❌ 答錯了，已收進文法錯題本：'}</b></div>
+        ${showFix ? `<div style="margin-top:4px;font-weight:700;color:#86efac">✅ 正確說法：${esc(q.speakText)}</div>` : ''}
         <div style="margin-top:4px">${esc(q.explain)}</div>
         <button class="quiz-next" id="bqNext">下一題 →</button>
       </div>` : ''}
@@ -2003,12 +2021,73 @@ function renderBlockQuiz() {
       b.onclick = () => {
         const i = Number(b.dataset.pick);
         bQuiz.pickedIdx = i;
-        const sent = q.tokens.map((t) => t.w).join(' ');
+        const speakStr = q.speakText || rawSent;
         if (i !== q.ansIndex) {
           bQuiz.wrongCnt++;
-          addGramMistake({ unit: `${u.id} ${u.title}`, prompt: q.prompt, answer: `${sent}（答案：${q.tokens[q.ansIndex].w}）`, explain: q.explain });
+          const ansDesc = showFix
+            ? `${q.speakText}（需修正：${q.tokens[q.ansIndex].w}）`
+            : `${rawSent}（答案：${q.tokens[q.ansIndex].w}）`;
+          addGramMistake({ unit: `${u.id} ${u.title}`, prompt: q.prompt, answer: ansDesc, explain: q.explain });
         }
-        speak(sent, 'en');
+        speak(speakStr, 'en');
+        renderBlockQuiz();
+      };
+    });
+    const n = document.getElementById('bqNext');
+    if (n) n.onclick = () => { bQuiz.idx++; prepareBlockQuizStep(); renderBlockQuiz(); };
+    return;
+  }
+
+  if (q.type === 'choice') {
+    const keys = ['A', 'B', 'C', 'D'];
+    const opts = bQuiz.choiceOpts || [];
+    const correctOpt = opts.find((o) => o.correct) || { text: '' };
+    const pickedOpt = bQuiz.pickedIdx !== null ? opts[bQuiz.pickedIdx] : null;
+    appEl.innerHTML = `<div class="quiz-wrap">
+      <div class="prac-head"><button class="back-btn" id="bqExit">✕</button><span class="p-title">${esc(u.id)} 實戰選擇 ${bQuiz.idx + 1} / ${u.quizzes.length}</span><span></span></div>
+      <div class="prog"><div style="width:${pct}%"></div></div>
+      <div class="quiz-q">
+        <div style="font-size:18px;font-weight:800;line-height:1.5">${esc(q.prompt)}</div>
+        <div class="phonetic" style="margin-top:6px">${esc(q.zh)}</div>
+      </div>
+      <div class="quiz-opts">
+        ${opts.map((o, i) => {
+          let cls = 'quiz-opt';
+          if (bQuiz.pickedIdx !== null) {
+            if (o.correct) cls += ' correct';
+            else if (i === bQuiz.pickedIdx) cls += ' wrong';
+          }
+          return `<button class="${cls}" data-bchoice="${i}" ${bQuiz.pickedIdx !== null ? 'disabled' : ''}>
+            <span class="opt-k">${keys[i] || i + 1}</span>
+            <span>${esc(o.text)}</span>
+          </button>`;
+        }).join('')}
+      </div>
+      ${bQuiz.pickedIdx !== null ? `<div class="quiz-fb">
+        <div><b>${pickedOpt && pickedOpt.correct ? '✅ 答對了！' : '❌ 答錯了，已收進文法錯題本：'}</b></div>
+        ${q.speakText ? `<div style="margin-top:4px;font-weight:700;color:#86efac">🔊 ${esc(q.speakText)}</div>` : ''}
+        <div style="margin-top:4px">${esc(q.explain)}</div>
+        <button class="quiz-next" id="bqNext">下一題 →</button>
+      </div>` : ''}
+    </div>`;
+
+    document.getElementById('bqExit').onclick = backUnit;
+    appEl.querySelectorAll('[data-bchoice]').forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.bchoice);
+        bQuiz.pickedIdx = i;
+        const chosen = opts[i];
+        const speakStr = q.speakText || correctOpt.text;
+        if (!chosen || !chosen.correct) {
+          bQuiz.wrongCnt++;
+          addGramMistake({
+            unit: `${u.id} ${u.title}`,
+            prompt: `${q.prompt}（${q.zh}）`,
+            answer: q.speakText || correctOpt.text,
+            explain: q.explain,
+          });
+        }
+        speak(speakStr, 'en');
         renderBlockQuiz();
       };
     });
