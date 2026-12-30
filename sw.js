@@ -1,14 +1,15 @@
-const CACHE = 'study-hub-v23';
+const CACHE = 'study-hub-v24';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=23',
+  './style.css?v=24',
   './grammar-data.js?v=18',
   './block-grammar.js?v=20',
   './core-concepts.js?v=18',
   './core-modules.js?v=18',
+  './core-motion.js?v=24',
   './import-parser.js?v=23',
-  './app.js?v=23',
+  './app.js?v=24',
   './manifest.webmanifest',
   './icon.svg',
 ];
@@ -24,8 +25,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.pathname.includes('/api/') || u.hostname === 'api.github.com') return;
+  const req = e.request.mode === 'navigate' ? new Request(e.request, { cache: 'no-cache' }) : e.request;
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then((res) => {
         if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
         const clone = res.clone();

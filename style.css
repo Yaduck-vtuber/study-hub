@@ -227,7 +227,106 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 28px; -
 .core-word { font-size: 19px; font-weight: 800; color: #fff; }
 .core-ess { font-size: 12px; color: #93c5fd; font-weight: 600; line-height: 1.4; }
 .core-hero { background: linear-gradient(160deg, #1b2439, #151a26); border: 1px solid #2d3c5c; border-radius: 22px; padding: 18px; text-align: center; margin-bottom: 14px; }
-.core-hero .core-svg { height: 118px; margin-bottom: 12px; }
+.core-hero .core-svg { height: 122px; margin-bottom: 12px; position: relative; }
+.core-step-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; color: #93c5fd; background: rgba(37, 99, 235, 0.22); border: 1px solid rgba(96, 165, 250, 0.45); border-radius: 999px; padding: 3px 10px; margin-bottom: 10px; }
+.core-body-cue { margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: rgba(22, 163, 74, 0.16); border: 1px solid rgba(74, 222, 128, 0.4); color: #bbf7d0; font-size: 13px; font-weight: 700; line-height: 1.5; }
+.trigger-box { background: linear-gradient(165deg, #18233a, #151a27); border: 1.5px solid #355087; border-radius: 18px; padding: 16px; margin-bottom: 16px; }
+.trigger-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.trigger-scene { font-size: 15px; font-weight: 800; color: #eef1f7; line-height: 1.55; margin-bottom: 12px; }
+.trigger-opts { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.trigger-opt { width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; background: #121725; border: 1.5px solid #2d3852; color: #eef1f7; border-radius: 13px; padding: 12px 14px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; transition: border-color .18s, background .18s, transform .12s; }
+.trigger-opt:active { transform: scale(0.985); }
+.trigger-opt .opt-k { width: 26px; height: 26px; border-radius: 8px; background: #232d45; color: #93c5fd; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; flex-shrink: 0; }
+.trigger-opt.correct { background: rgba(22, 101, 52, 0.55); border-color: #4ade80; color: #fff; }
+.trigger-opt.wrong { background: rgba(153, 27, 27, 0.55); border-color: #f87171; color: #fff; }
+
+/* 核心寶典體感 1~2 秒循環動畫（60fps CSS Transform） */
+@keyframes animTakeOrb {
+  0%, 12% { transform: translateX(0) scale(1); opacity: 1; }
+  62%, 82% { transform: translateX(-96px) scale(0.9); opacity: 1; }
+  92% { transform: translateX(-96px) scale(0.75); opacity: 0; }
+  100% { transform: translateX(0) scale(1); opacity: 0; }
+}
+@keyframes animGetDot {
+  0% { transform: translateX(0); opacity: 0; }
+  15% { opacity: 1; }
+  70% { transform: translateX(88px); opacity: 1; }
+  85%, 100% { transform: translateX(88px); opacity: 0; }
+}
+@keyframes animGetTarget {
+  0%, 58% { opacity: 0.55; }
+  72%, 90% { opacity: 1; filter: drop-shadow(0 0 8px rgba(74, 222, 128, 0.55)); }
+  100% { opacity: 0.55; }
+}
+@keyframes animMakeStar {
+  0%, 18% { transform: scale(0.35) rotate(-24deg); opacity: 0.25; }
+  58%, 82% { transform: scale(1.06) rotate(0deg); opacity: 1; }
+  100% { transform: scale(0.35) rotate(-24deg); opacity: 0.25; }
+}
+@keyframes animPutBox {
+  0%, 15% { transform: translateY(0); }
+  55%, 82% { transform: translateY(34px); }
+  100% { transform: translateY(0); }
+}
+@keyframes animPutRing {
+  0%, 48% { opacity: 0; transform: scale(0.4); transform-origin: 110px 76px; }
+  62% { opacity: 0.85; transform: scale(1.15); transform-origin: 110px 76px; }
+  88%, 100% { opacity: 0; transform: scale(1.3); transform-origin: 110px 76px; }
+}
+@keyframes animTurnDial {
+  0%, 18% { transform: rotate(-60deg); }
+  55%, 82% { transform: rotate(90deg); }
+  100% { transform: rotate(-60deg); }
+}
+@keyframes animPulse {
+  0%, 100% { opacity: 0.5; transform: scale(0.96); transform-origin: 110px 48px; }
+  50% { opacity: 1; transform: scale(1.04); transform-origin: 110px 48px; }
+}
+@keyframes animRunFlow {
+  from { stroke-dashoffset: 34; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes animUpFill {
+  0%, 15% { transform: scaleY(0.18); }
+  62%, 85% { transform: scaleY(1); }
+  100% { transform: scaleY(0.18); }
+}
+@keyframes animOutBurst {
+  0%, 15% { transform: translateX(0) scale(0.85); opacity: 0.7; }
+  60%, 84% { transform: translateX(74px) scale(1.08); opacity: 1; }
+  100% { transform: translateX(0) scale(0.85); opacity: 0.7; }
+}
+@keyframes animOnSlide {
+  0%, 15% { transform: translateX(0); }
+  55%, 82% { transform: translateX(68px); }
+  100% { transform: translateX(0); }
+}
+@keyframes animOffLift {
+  0%, 18% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  62%, 82% { transform: translate(26px, -28px) rotate(12deg); opacity: 0.92; }
+  100% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+}
+@keyframes animOverArc {
+  0% { transform: translate(0, 0); opacity: 0.4; }
+  15% { opacity: 1; }
+  50% { transform: translate(70px, -44px); opacity: 1; }
+  85% { transform: translate(140px, 0); opacity: 1; }
+  100% { transform: translate(140px, 0); opacity: 0.3; }
+}
+.anim-take-orb { animation: animTakeOrb 2.1s cubic-bezier(.34,1.2,.5,1) infinite; }
+.anim-get-dot { animation: animGetDot 1.8s ease-in-out infinite; }
+.anim-get-target { animation: animGetTarget 1.8s ease-in-out infinite; }
+.anim-make-star { animation: animMakeStar 2.1s cubic-bezier(.34,1.4,.5,1) infinite; }
+.anim-put-box { animation: animPutBox 1.9s cubic-bezier(.4,0,.2,1) infinite; }
+.anim-put-ring { animation: animPutRing 1.9s ease-out infinite; }
+.anim-turn-dial { animation: animTurnDial 2.2s cubic-bezier(.45,0,.3,1) infinite; }
+.anim-pulse { animation: animPulse 2s ease-in-out infinite; }
+.anim-run-flow { animation: animRunFlow 0.85s linear infinite; }
+.anim-up-fill { animation: animUpFill 2s cubic-bezier(.3,0,.2,1) infinite; }
+.anim-out-burst { animation: animOutBurst 2s cubic-bezier(.22,1,.36,1) infinite; }
+.anim-on-slide { animation: animOnSlide 2.1s ease-in-out infinite; }
+.anim-off-lift { animation: animOffLift 2s cubic-bezier(.22,1,.36,1) infinite; }
+.anim-over-arc { animation: animOverArc 2.1s ease-in-out infinite; }
 .core-hero .ch-word { font-size: 30px; font-weight: 900; color: #fff; display: inline-flex; align-items: center; gap: 8px; }
 .core-hero .ch-ess { font-size: 16px; font-weight: 800; color: #86efac; margin-top: 6px; }
 .core-hero .ch-exp { font-size: 13px; color: #cbd5e1; margin-top: 8px; line-height: 1.6; }

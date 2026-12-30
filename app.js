@@ -2397,8 +2397,34 @@ const CORE_CAT_LABEL = {
   listen: '🔊 聽力連音',
 };
 
+const CORE_CLEARED_KEY = 'studyHubCoreClearedV1';
+function loadCoreCleared() {
+  try { return JSON.parse(localStorage.getItem(CORE_CLEARED_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function saveCoreCleared(map) {
+  try { localStorage.setItem(CORE_CLEARED_KEY, JSON.stringify(map)); } catch (e) { /* ignore */ }
+}
+
+function getCoreTriggers(c) {
+  if (Array.isArray(c.triggers) && c.triggers.length) return c.triggers;
+  if (!Array.isArray(c.quizzes) || !c.quizzes.length) return [];
+  return c.quizzes.map((q) => {
+    const right = q.opts[q.ans] || q.opts[0];
+    const wrong = q.opts.find((_, idx) => idx !== q.ans) || q.opts[1] || '';
+    const speakStr = q.q.includes('___') ? q.q.replace('___', right) : right;
+    return {
+      scene: `${q.q}${q.zh ? `（${q.zh}）` : ''}`,
+      opts: [right, wrong].filter(Boolean),
+      ans: 0,
+      speak: speakStr.replace(/「.*?」/g, '').trim() || right,
+      explain: q.explain,
+    };
+  });
+}
+
 function renderCoreList() {
   const items = allCoreConcepts();
+  const cleared = loadCoreCleared();
   const matches = (c, cat) => cat === 'all' || coreGroupOf(c) === cat;
 
   appEl.innerHTML = `<div class="wrap">
@@ -2420,7 +2446,7 @@ function renderCoreList() {
         const grp = coreGroupOf(c);
         return `<div class="core-card folder-card ${matches(c, coreCat) ? '' : 'hidden-card'}" data-coreid="${esc(c.id)}" data-type="${grp}" data-langs="${c.lang}">
           <div class="core-svg">${c.svg}</div>
-          <div class="core-word">${esc(c.word)}</div>
+          <div class="core-word">${esc(c.word)} ${cleared[c.id] ? '<span style="font-size:13px">🏆</span>' : ''}</div>
           <div class="core-ess">${esc(c.essence)}</div>
           <div class="f-meta">${c.lang === 'ja' ? '🇯🇵' : '🇺🇸'} ${CORE_CAT_LABEL[c.cat] || ''}${realCnt ? ` · 🎬 ${realCnt} 句` : ''}</div>
         </div>`;
@@ -2442,40 +2468,51 @@ function renderCoreDetail() {
   const c = (window.CORE_CONCEPTS || []).find((x) => x.id === nav.params.id);
   if (!c) return go('grammar', 'coreList', {});
   const realExs = matchedSentencesForCore(c);
+  const triggers = getCoreTriggers(c);
+  const clearedMap = loadCoreCleared();
 
   appEl.innerHTML = `<div class="wrap">
     <div class="sub-nav">
       <button class="back-btn" id="cdBack">← 返回核心寶典</button>
-      <span class="badge ${c.lang === 'ja' ? 'ja' : ''}" style="margin:0">${c.lang === 'ja' ? '🇯🇵' : '🇺🇸'} ${CORE_CAT_LABEL[c.cat] || '核心概念'}</span>
+      ${clearedMap[c.id]
+        ? '<span class="unit-done">🏆 肌肉記憶已點亮</span>'
+        : `<span class="badge ${c.lang === 'ja' ? 'ja' : ''}" style="margin:0">${c.lang === 'ja' ? '🇯🇵' : '🇺🇸'} ${CORE_CAT_LABEL[c.cat] || '核心概念'}</span>`}
     </div>
 
     <div class="core-hero">
+      <div class="core-step-pill">① 🎬 體感畫面卡（看動作，不死背翻譯）</div>
       <div class="core-svg">${c.svg}</div>
       <div class="ch-word">${esc(c.word)} <button class="sm-btn" data-say="${esc(c.word.replace(/（.*?）|〜/g, ''))}" data-lang="${c.lang}">🔊</button></div>
+      ${c.bodyCue ? `<div class="core-body-cue">${esc(c.bodyCue)}</div>` : ''}
       <div class="ch-ess">核心畫面：${esc(c.essence)}</div>
       <div class="ch-exp">${esc(c.explain)}</div>
     </div>
 
-    ${c.quizzes?.length ? `<div class="set-actions" style="margin-top:0">
-      <button class="action-tile" id="cdQuiz" style="border-color:#3b82f6;background:#1a2748">
-        <div class="a-ico">✍️</div>
-        <div><div class="a-name">圖像直覺測驗（${c.quizzes.length} 題）</div><div class="a-desc">不死背中文，用核心畫面秒選正確搭配</div></div>
-      </button>
-    </div>` : ''}
+    <div class="sec-title"><span>② 🧩 高頻語塊組（綁定情境一起記）</span></div>
+    ${c.usages.map((u, ui) => {
+      const chunkKey = u.phrase.replace(/（.*?）|\(.*?\)/g, '').split('/')[0].trim().toLowerCase();
+      const inDeck = !!(chunkKey && (state.words[chunkKey] || state.known[chunkKey]));
+      return `<div class="wcard">
+        <div class="top">
+          <span class="w" style="font-size:17px">${esc(u.phrase)}</span>
+          <button class="sm-btn" data-say="${esc(u.phrase.replace(/（.*?）/g, ''))}" data-lang="${c.lang}">🔊</button>
+          <span style="margin-left:auto;font-weight:700;color:#86efac">${esc(u.zh)}</span>
+        </div>
+        <div class="usage-why">💡 畫面連結：${esc(u.why)}</div>
+        <div class="g-ex">
+          <div><div>${esc(u.example)}</div><div class="muted">${esc(u.exZh)}</div></div>
+          <button class="sm-btn" data-say="${esc(u.example)}" data-lang="${c.lang}">🔊</button>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:8px">
+          <button class="sm-btn" data-addchunk="${ui}" style="${inDeck ? 'opacity:.7' : 'background:#1e3a8a;border-color:#3b82f6;color:#dbeafe;font-weight:700'}">${inDeck ? '✅ 已在單字本' : '＋ 收進單字卡'}</button>
+        </div>
+      </div>`;
+    }).join('')}
 
-    <div class="sec-title"><span>🧩 同一個畫面延伸出的高頻用法</span></div>
-    ${c.usages.map((u) => `<div class="wcard">
-      <div class="top">
-        <span class="w" style="font-size:17px">${esc(u.phrase)}</span>
-        <button class="sm-btn" data-say="${esc(u.phrase.replace(/（.*?）/g, ''))}" data-lang="${c.lang}">🔊</button>
-        <span style="margin-left:auto;font-weight:700;color:#86efac">${esc(u.zh)}</span>
-      </div>
-      <div class="usage-why">💡 畫面連結：${esc(u.why)}</div>
-      <div class="g-ex">
-        <div><div>${esc(u.example)}</div><div class="muted">${esc(u.exZh)}</div></div>
-        <button class="sm-btn" data-say="${esc(u.example)}" data-lang="${c.lang}">🔊</button>
-      </div>
-    </div>`).join('')}
+    ${triggers.length ? `
+      <div class="sec-title"><span>③ ⚡ 觸發式情境快測（二選一建立直覺）</span></div>
+      <div class="trigger-box" id="coreTriggerBox"></div>
+    ` : ''}
 
     ${realExs.length ? `
       <div class="sec-title"><span>🎬 你看過的影片／遊戲裡也用到了「${esc(c.word)}」</span></div>
@@ -2497,17 +2534,124 @@ function renderCoreDetail() {
   document.getElementById('cdBack').onclick = () => go('grammar', 'coreList', {});
   appEl.querySelectorAll('[data-say]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); speak(b.dataset.say, b.dataset.lang); }; });
   appEl.querySelectorAll('[data-jump]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); jumpToScene(el.dataset.jump); }; });
-  const cq = document.getElementById('cdQuiz');
-  if (cq) {
-    cq.onclick = () => {
-      const qList = c.quizzes.map((q) => ({
-        grammar: { title: `${c.word}（${c.essence}）`, lang: c.lang },
-        q: q.q, zh: q.zh, explain: q.explain,
-        opts: shuffle(q.opts.map((t, idx) => ({ text: t, correct: idx === q.ans }))),
-      }));
-      gQuiz = { title: c.word, queue: shuffle(qList), idx: 0, picked: null, backCoreId: c.id };
-      go('grammar', 'grammarQuiz', { backCoreId: c.id });
+
+  // 一鍵將核心語塊收進單字卡本（💡 核心寶典 資料夾）
+  appEl.querySelectorAll('[data-addchunk]').forEach((btn) => {
+    btn.onclick = () => {
+      const u = c.usages[Number(btn.dataset.addchunk)];
+      if (!u) return;
+      const cleanPhrase = u.phrase.replace(/（.*?）|\(.*?\)/g, '').split('/')[0].trim();
+      const key = cleanPhrase.toLowerCase();
+      if (!key) return;
+      if (state.words[key]) {
+        showToast(`「${cleanPhrase}」已經在單字本裡了`);
+        return;
+      }
+      const now = Date.now();
+      state.words[key] = {
+        word: cleanPhrase,
+        lang: c.lang,
+        reading: '',
+        phonetic: '',
+        pos: 'phr.',
+        zh: u.zh,
+        explain_zh: `💡 ${c.word} 核心畫面：${u.why}`,
+        example_en: u.example,
+        example_zh: u.exZh,
+        examples: u.example ? [{ text: u.example, zh: u.exZh || '', source: `💡 核心寶典 · ${c.word}`, t: null }] : [],
+        episodeId: null,
+        episodeTitle: '💡 核心寶典',
+        url: '',
+        t: null,
+        origin: 'manual',
+        addedAt: now,
+        updatedAt: now,
+        srs: { box: 0, due: now, reviews: 0, lapses: 0 },
+      };
+      if (state.known && state.known[key]) delete state.known[key];
+      if (state.deleted && state.deleted[key]) delete state.deleted[key];
+      saveLocal();
+      syncWithHub(true);
+      btn.textContent = '✅ 已在單字本';
+      btn.style.cssText = 'opacity:.7';
+      showToast(`✅ 已將語塊「${cleanPhrase}」收進「💡 核心寶典」單字本！`);
     };
+  });
+
+  // 內嵌互動式「觸發式情境二選一」
+  const tBox = document.getElementById('coreTriggerBox');
+  if (tBox && triggers.length) {
+    let tIdx = 0;
+    let tPicked = null;
+    let tRightCnt = 0;
+    let tOpts = [];
+
+    const prepStep = () => {
+      tPicked = null;
+      const item = triggers[tIdx];
+      tOpts = item ? shuffle(item.opts.map((text, idx) => ({ text, correct: idx === item.ans }))) : [];
+    };
+
+    const paintTrigger = () => {
+      if (tIdx >= triggers.length) {
+        const cm = loadCoreCleared();
+        cm[c.id] = Date.now();
+        saveCoreCleared(cm);
+        tBox.innerHTML = `<div style="text-align:center;padding:8px 4px">
+          <div style="font-size:32px;margin-bottom:4px">🏆</div>
+          <div style="font-size:16px;font-weight:800;color:#86efac">「${esc(c.word)}」肌肉記憶已點亮！</div>
+          <div class="muted" style="margin:4px 0 12px">答對 ${tRightCnt} / ${triggers.length} 題情境觸發測驗</div>
+          <button class="sm-btn" id="tRestart" style="background:#2563eb;border-color:#2563eb;color:#fff;padding:8px 16px;font-weight:700">🔁 再測一次加深印象</button>
+        </div>`;
+        tBox.querySelector('#tRestart').onclick = () => { tIdx = 0; tRightCnt = 0; prepStep(); paintTrigger(); };
+        return;
+      }
+
+      const item = triggers[tIdx];
+      const keys = ['A', 'B', 'C', 'D'];
+      const chosen = tPicked !== null ? tOpts[tPicked] : null;
+      tBox.innerHTML = `
+        <div class="trigger-head">
+          <span class="core-step-pill" style="margin:0">⚡ 情境反應 ${tIdx + 1} / ${triggers.length}</span>
+          <span class="muted" style="font-size:12px">憑體感秒選</span>
+        </div>
+        <div class="trigger-scene">${esc(item.scene)}</div>
+        <div class="trigger-opts">
+          ${tOpts.map((o, i) => {
+            let cls = 'trigger-opt';
+            if (tPicked !== null) {
+              if (o.correct) cls += ' correct';
+              else if (i === tPicked) cls += ' wrong';
+            }
+            return `<button type="button" class="${cls}" data-ti="${i}" ${tPicked !== null ? 'disabled' : ''}>
+              <span class="opt-k">${keys[i] || i + 1}</span>
+              <span>${esc(o.text)}</span>
+            </button>`;
+          }).join('')}
+        </div>
+        ${tPicked !== null ? `<div class="quiz-fb" style="margin-top:10px">
+          <div><b>${chosen && chosen.correct ? '✅ 反應超快！答對了！' : '❌ 差一點，記住這個畫面：'}</b></div>
+          ${item.speak ? `<div style="margin-top:4px;font-weight:700;color:#86efac">🔊 ${esc(item.speak)}</div>` : ''}
+          <div style="margin-top:4px">${esc(item.explain)}</div>
+          <button type="button" class="quiz-next" id="tNext">${tIdx + 1 < triggers.length ? '下一題情境 →' : '完成並點亮徽章 🏆'}</button>
+        </div>` : ''}`;
+
+      tBox.querySelectorAll('[data-ti]').forEach((b) => {
+        b.onclick = () => {
+          const i = Number(b.dataset.ti);
+          tPicked = i;
+          if (tOpts[i] && tOpts[i].correct) tRightCnt++;
+          const rightText = (tOpts.find((o) => o.correct) || {}).text || '';
+          speak(item.speak || rightText, c.lang);
+          paintTrigger();
+        };
+      });
+      const tn = tBox.querySelector('#tNext');
+      if (tn) tn.onclick = () => { tIdx++; prepStep(); paintTrigger(); };
+    };
+
+    prepStep();
+    paintTrigger();
   }
 }
 
