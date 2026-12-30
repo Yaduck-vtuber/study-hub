@@ -45,12 +45,15 @@ let prac = {
   setId: '', title: '', mode: 'srs', // 'browse' | 'basic' | 'srs'
   onlyWrong: false, includeKnown: false,
   queue: [], idx: 0, flipped: false, okCount: 0, noCount: 0,
+  missedKeys: [], clearedCount: 0,
 };
 
 // 選擇題狀態
 let quiz = {
   setId: '', title: '', direction: 'toZh',
+  onlyWrong: false, includeKnown: false,
   queue: [], idx: 0, opts: [], picked: null,
+  missedKeys: [], clearedCount: 0,
 };
 
 // 文法測驗狀態
@@ -234,7 +237,10 @@ function jumpToScene(link) {
 }
 
 function isWrongWord(w) {
-  return (w?.srs?.lapses || 0) >= 1;
+  const srs = w?.srs;
+  if (!srs) return false;
+  if (typeof srs.wrong === 'boolean') return srs.wrong;
+  return (srs.lapses || 0) >= 1;
 }
 
 function knownWordObj(key, val) {
@@ -385,6 +391,8 @@ function savePracticeSession() {
       idx: prac.idx,
       okCount: prac.okCount,
       noCount: prac.noCount,
+      missedKeys: prac.missedKeys || [],
+      clearedCount: prac.clearedCount || 0,
       savedAt: Date.now(),
     };
   }
@@ -607,15 +615,25 @@ async function syncWithHub(silent = false) {
   }
 }
 
-function recordReview(key, grade) {
+function recordReview(key, grade, opts = {}) {
   const w = state.words[key];
   if (!w) return;
   const srs = w.srs || { box: 0, due: 0, reviews: 0, lapses: 0 };
   const isNew = !srs.reviews;
   srs.reviews = (srs.reviews || 0) + 1;
-  if (grade === 0) { srs.box = 0; srs.lapses = (srs.lapses || 0) + 1; srs.due = Date.now() + 10 * 60 * 1000; }
-  else if (grade === 1) { srs.box = Math.max(1, srs.box); srs.due = Date.now() + DAY; }
-  else { srs.box = Math.min(srs.box + 1, SRS_DAYS.length - 1); srs.due = Date.now() + SRS_DAYS[srs.box] * DAY; }
+  if (grade === 0) {
+    srs.box = 0;
+    srs.lapses = (srs.lapses || 0) + 1;
+    srs.wrong = true;
+    srs.due = Date.now() + 10 * 60 * 1000;
+  } else if (grade === 1) {
+    srs.box = Math.max(1, srs.box);
+    srs.due = Date.now() + DAY;
+  } else {
+    srs.box = Math.min(srs.box + 1, SRS_DAYS.length - 1);
+    srs.due = Date.now() + SRS_DAYS[srs.box] * DAY;
+    if (!opts.keepWrong) srs.wrong = false;
+  }
   w.srs = srs;
   w.updatedAt = Date.now();
   const today = dateKeyOf(Date.now());
@@ -921,7 +939,7 @@ function openModeSheet(setId) {
   const wrongCnt = info.entries.filter(([, w]) => isWrongWord(w)).length;
   const knownCnt = Object.keys(state.known || {}).length;
   let pickedMode = 'srs';
-  let onlyWrong = false;
+  let onlyWrong = setId === 'wrong';
   let includeKnown = false;
 
   const modes = [
@@ -989,6 +1007,8 @@ function startWordPractice(setId, opts = {}) {
         onlyWrong: !!saved.onlyWrong, includeKnown: !!saved.includeKnown,
         queue: resolved, idx: saved.idx || 0, flipped: false,
         okCount: saved.okCount || 0, noCount: saved.noCount || 0,
+        missedKeys: Array.isArray(saved.missedKeys) ? saved.missedKeys.slice() : [],
+        clearedCount: saved.clearedCount || 0,
       };
       savePracticeSession();
       go('folders', 'wordPractice', { setId, backPage: nav.page, backParams: nav.params });
@@ -1011,6 +1031,7 @@ function startWordPractice(setId, opts = {}) {
     setId, title: info.title, mode: opts.mode || 'srs',
     onlyWrong: !!opts.onlyWrong, includeKnown: !!opts.includeKnown,
     queue: list.map(([key, w]) => ({ key, w })), idx: 0, flipped: false, okCount: 0, noCount: 0,
+    missedKeys: [], clearedCount: 0,
   };
   savePracticeSession();
   go('folders', 'wordPractice', { setId, backPage: nav.page, backParams: nav.params });
@@ -1020,7 +1041,9 @@ function startWordQuiz(setId, opts = {}) {
   const info = resolveWordSet(setId, { onlyWrong: opts.onlyWrong, includeKnown: opts.includeKnown });
   quiz = {
     setId, title: info.title, direction: 'toZh',
+    onlyWrong: !!opts.onlyWrong, includeKnown: !!opts.includeKnown,
     queue: shuffle(info.entries).map(([key, w]) => ({ key, w })), idx: 0, opts: [], picked: null,
+    missedKeys: [], clearedCount: 0,
   };
   prepareQuizOptions();
   go('folders', 'wordQuiz', { setId, backPage: nav.page, backParams: nav.params });
@@ -1318,14 +1341,14 @@ function renderWordSet() {
     <h1 style="margin:6px 0 4px;font-size:21px;font-weight:800">${esc(info.title)}</h1>
     <div class="muted">${info.folder ? `來源：${esc(info.folder)} · ` : ''}共 ${list.length} 個詞語</div>
 
-    <div class="set-actions">
+    ${list.length ? `<div class="set-actions">
       ${saved ? `<button class="action-tile" id="actResume" style="border-color:#3b82f6;background:#1a2748">
         <div class="a-ico">⏳</div>
         <div><div class="a-name">繼續上次進度（第 ${(saved.idx || 0) + 1} / ${(saved.keys || []).length} 張）</div><div class="a-desc">直接回到上次停住的地方</div></div>
       </button>` : ''}
       <button class="action-tile" id="actFlashcards">
         <div class="a-ico">🃏</div>
-        <div><div class="a-name">單詞卡</div><div class="a-desc">選擇瀏覽、基本滑卡或間隔性重複分類</div></div>
+        <div><div class="a-name">單詞卡</div><div class="a-desc">${setId === 'wrong' ? '滑「會了」自動移出常錯，只留下還不會的' : '選擇瀏覽、基本滑卡或間隔性重複分類'}</div></div>
       </button>
       <button class="action-tile" id="actQuiz">
         <div class="a-ico">📝</div>
@@ -1335,7 +1358,7 @@ function renderWordSet() {
         <div class="a-ico">🗣️</div>
         <div><div class="a-name">帶這份單字去練情境對話</div><div class="a-desc">一鍵複製 5 字角色扮演指令，練習主動造句輸出</div></div>
       </button>
-    </div>
+    </div>` : (setId === 'wrong' ? `<div class="empty" style="padding:26px 12px"><div class="emoji">🏆</div><h2>目前沒有常錯單字！</h2><p>你已經把常錯的單字全部克服了，太棒了！</p></div>` : '')}
 
     <div class="sec-title">
       <span>📒 詞語清單</span>
@@ -1372,9 +1395,12 @@ function renderWordSet() {
 
   const ar = document.getElementById('actResume');
   if (ar) ar.onclick = () => startWordPractice(setId, { resume: true });
-  document.getElementById('actFlashcards').onclick = () => openModeSheet(setId);
-  document.getElementById('actQuiz').onclick = () => startWordQuiz(setId);
-  document.getElementById('actRoleplay').onclick = () => copyRoleplayPrompt(list, info.title);
+  const af = document.getElementById('actFlashcards');
+  if (af) af.onclick = () => openModeSheet(setId);
+  const aq = document.getElementById('actQuiz');
+  if (aq) aq.onclick = () => startWordQuiz(setId);
+  const arp = document.getElementById('actRoleplay');
+  if (arp) arp.onclick = () => copyRoleplayPrompt(list, info.title);
   document.getElementById('wsSortBtn').onclick = () => {
     setSort = setSort === 'timeline' ? 'newest' : 'timeline';
     renderWordSet();
@@ -1397,7 +1423,7 @@ function wordItemCard(key, w, isKnown) {
       <span class="w">${esc(w.word)}</span>
       ${w.reading ? `<span class="rd">${esc(w.reading)}</span>` : ''}
       <button class="sm-btn" data-say="${esc(w.reading || w.word)}" data-lang="${lang}">🔊</button>
-      ${lapses >= 1 ? `<span class="wrong-tag">🔥 常錯 ×${lapses}</span>` : ''}
+      ${isWrongWord(w) ? `<span class="wrong-tag">🔥 常錯 ×${Math.max(1, lapses)}</span>` : ''}
       <span style="margin-left:auto;font-size:12px;color:${isKnown ? '#4ade80' : '#fbbf24'}">${isKnown ? '✅ 已學會' : '★'.repeat(Math.min(w.srs?.box || 0, 5)) + '☆'.repeat(Math.max(0, 5 - (w.srs?.box || 0)))}</span>
     </div>
     ${w.zh ? `<div class="zh">${esc(w.zh)}</div>` : ''}
@@ -1472,21 +1498,33 @@ function renderWordPractice() {
   const backToSet = () => go('folders', 'wordSet', { setId: prac.setId });
 
   if (!prac.queue.length || prac.idx >= prac.queue.length) {
+    const isWrongRun = prac.setId === 'wrong' || prac.onlyWrong;
+    const remWrong = isWrongRun ? resolveWordSet(prac.setId, { onlyWrong: prac.onlyWrong, includeKnown: prac.includeKnown }).entries.length : 0;
+    const cleared = prac.clearedCount || 0;
+    let summary = prac.mode === 'browse'
+      ? '你已經瀏覽完這份卡集的所有詞語。'
+      : `會了 ${prac.okCount} 個 · 還要加強 ${prac.noCount} 個${cleared ? `（已消除 ${cleared} 個常錯標記 ✨）` : ''}`;
+    if (isWrongRun && prac.mode !== 'browse') {
+      summary = remWrong > 0
+        ? `已消除 ${cleared} 個常錯單字！清單已自動更新，只剩下 ${remWrong} 個還不會的字。`
+        : '太強了！這批常錯單字都已經全部克服，清單已清空 🎉';
+    }
     appEl.innerHTML = `<div class="wrap">
       <div class="prac-head"><button class="back-btn" id="pExit">✕ 返回</button><span class="p-title">${esc(prac.title)}</span><span></span></div>
       <div class="empty">
-        <div class="emoji">🎉</div>
-        <h2>這輪練習完成了！</h2>
-        <p>${prac.mode === 'browse' ? '你已經瀏覽完這份卡集的所有詞語。' : `會了 ${prac.okCount} 個 · 還要加強 ${prac.noCount} 個`}</p>
+        <div class="emoji">${isWrongRun && remWrong === 0 ? '🏆' : '🎉'}</div>
+        <h2>${isWrongRun && remWrong === 0 ? '常錯單字全部清空！' : '這輪練習完成了！'}</h2>
+        <p>${esc(summary)}</p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-          <button class="btn-pri" id="pAgain">🔁 再練一輪</button>
+          ${!isWrongRun || remWrong > 0 ? `<button class="btn-pri" id="pAgain">${isWrongRun ? `🔥 只重練剩下的 ${remWrong} 個` : '🔁 再練一輪'}</button>` : ''}
           <button class="btn-pri" style="background:#273045" id="pBackSet">回到卡集</button>
         </div>
       </div>
     </div>`;
     document.getElementById('pExit').onclick = backToSet;
     document.getElementById('pBackSet').onclick = backToSet;
-    document.getElementById('pAgain').onclick = () => startWordPractice(prac.setId, { mode: prac.mode, onlyWrong: prac.onlyWrong, includeKnown: prac.includeKnown });
+    const pa = document.getElementById('pAgain');
+    if (pa) pa.onclick = () => startWordPractice(prac.setId, { mode: prac.mode, onlyWrong: prac.onlyWrong, includeKnown: prac.includeKnown });
     return;
   }
 
@@ -1564,11 +1602,18 @@ function renderWordPractice() {
       else prac.idx++;
     } else {
       const item = prac.queue[prac.idx];
+      if (!Array.isArray(prac.missedKeys)) prac.missedKeys = [];
       if (dir > 0) {
         prac.okCount++;
-        if (prac.mode === 'srs') recordReview(item.key, 2);
+        const missedInRound = prac.missedKeys.includes(item.key);
+        const wasWrong = isWrongWord(state.words[item.key]);
+        if (prac.mode === 'srs' || prac.mode === 'basic') {
+          recordReview(item.key, 2, { keepWrong: missedInRound });
+          if (wasWrong && !missedInRound) prac.clearedCount = (prac.clearedCount || 0) + 1;
+        }
       } else {
         prac.noCount++;
+        if (!prac.missedKeys.includes(item.key)) prac.missedKeys.push(item.key);
         recordReview(item.key, 0);
         prac.queue.splice(Math.min(prac.queue.length, prac.idx + 4), 0, item);
       }
@@ -1636,9 +1681,25 @@ function renderWordQuiz() {
     return;
   }
   if (!quiz.queue.length || quiz.idx >= quiz.queue.length) {
-    appEl.innerHTML = `<div class="wrap"><div class="sub-nav"><button class="back-btn" id="qBack">← 返回</button></div><div class="empty"><div class="emoji">🏆</div><h2>測驗完成！</h2><button class="btn-pri" id="qAgain">🔁 再測一次</button></div></div>`;
+    const isWrongRun = quiz.setId === 'wrong' || quiz.onlyWrong;
+    const remWrong = isWrongRun ? resolveWordSet(quiz.setId, { onlyWrong: quiz.onlyWrong, includeKnown: quiz.includeKnown }).entries.length : 0;
+    const cleared = quiz.clearedCount || 0;
+    const msg = isWrongRun
+      ? (remWrong > 0 ? `已消除 ${cleared} 個常錯單字！清單已更新，只剩下 ${remWrong} 個還不會的字。` : '太強了！原本的常錯單字全部答對，清單已清空 🎉')
+      : (cleared ? `順便幫你消除了 ${cleared} 個常錯標記 ✨` : '');
+    appEl.innerHTML = `<div class="wrap"><div class="sub-nav"><button class="back-btn" id="qBack">← 返回</button></div><div class="empty">
+      <div class="emoji">🏆</div>
+      <h2>${isWrongRun && remWrong === 0 ? '常錯單字全部清空！' : '測驗完成！'}</h2>
+      ${msg ? `<p>${esc(msg)}</p>` : ''}
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        ${!isWrongRun || remWrong > 0 ? `<button class="btn-pri" id="qAgain">${isWrongRun ? `🔥 只測剩下的 ${remWrong} 個` : '🔁 再測一次'}</button>` : ''}
+        <button class="btn-pri" style="background:#273045" id="qBackSet">回到卡集</button>
+      </div>
+    </div></div>`;
     document.getElementById('qBack').onclick = backToSet;
-    document.getElementById('qAgain').onclick = () => startWordQuiz(quiz.setId);
+    document.getElementById('qBackSet').onclick = backToSet;
+    const qa = document.getElementById('qAgain');
+    if (qa) qa.onclick = () => startWordQuiz(quiz.setId, { onlyWrong: quiz.onlyWrong, includeKnown: quiz.includeKnown });
     return;
   }
   const cur = quiz.queue[quiz.idx], w = cur.w, lang = wordLang(w);
@@ -1678,8 +1739,17 @@ function renderWordQuiz() {
       const i = Number(b.dataset.qi);
       quiz.picked = i;
       const ok = quiz.opts[i].correct;
-      recordReview(cur.key, ok ? 2 : 0);
-      if (!ok) quiz.queue.splice(Math.min(quiz.queue.length, quiz.idx + 3), 0, cur);
+      if (!Array.isArray(quiz.missedKeys)) quiz.missedKeys = [];
+      if (!ok) {
+        if (!quiz.missedKeys.includes(cur.key)) quiz.missedKeys.push(cur.key);
+        recordReview(cur.key, 0);
+        quiz.queue.splice(Math.min(quiz.queue.length, quiz.idx + 3), 0, cur);
+      } else {
+        const missedInRound = quiz.missedKeys.includes(cur.key);
+        const wasWrong = isWrongWord(state.words[cur.key]);
+        recordReview(cur.key, 2, { keepWrong: missedInRound });
+        if (wasWrong && !missedInRound) quiz.clearedCount = (quiz.clearedCount || 0) + 1;
+      }
       speak(w.reading || w.word, lang);
       renderWordQuiz();
     };
@@ -2542,10 +2612,17 @@ function renderStats() {
         <button data-val="known">✅ 已學會 (${knownEntries.length})</button>
       </div>
     </div>
+    ${statsSubTab === 'wrong' && wrongEntries.length ? `<div class="q-row primary" id="stPracticeWrong" style="margin-bottom:12px">
+      <div class="q-ico">🔥</div>
+      <div class="q-info"><div class="q-title">開始重練這 ${wrongEntries.length} 個常錯單字</div><div class="q-sub">滑「會了」自動移出，只留下還不會的</div></div>
+      <span class="q-arrow">›</span>
+    </div>` : ''}
     ${list.length ? list.map(([k, w]) => wordItemCard(k, w, statsSubTab === 'known')).join('') : '<div class="empty"><p>沒有符合的單字。</p></div>'}
   </div>`;
 
   bindSeg(document.getElementById('stSeg'), statsSubTab, (v) => { statsSubTab = v; renderStats(); });
+  const spw = document.getElementById('stPracticeWrong');
+  if (spw) spw.onclick = () => startWordPractice('wrong', { mode: 'basic', onlyWrong: true });
   const sb = document.getElementById('stSearch');
   sb.oninput = () => {
     statsSearch = sb.value;
