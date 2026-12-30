@@ -701,7 +701,7 @@ async function syncWithHub(silent = false) {
     saveLocal();
     syncBar.className = 'sync-bar ok';
     syncBar.textContent = `${useCloud ? '☁️ 雲端已同步' : '✅ 已同步'}（${Object.keys(state.words).length} 個單字 · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}）`;
-    if (nav.page !== 'wordPractice' && nav.page !== 'wordQuiz' && nav.page !== 'grammarQuiz') render();
+    if (nav.page !== 'wordPractice' && nav.page !== 'wordQuiz' && nav.page !== 'grammarQuiz' && nav.page !== 'importWords') render();
   } catch (e) {
     syncBar.className = 'sync-bar off';
     const last = state.lastSync ? `上次同步 ${new Date(state.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '尚未同步';
@@ -1209,6 +1209,11 @@ function renderHome() {
         <div class="q-info"><div class="q-title">自選單字練情境對話（主動輸出）</div><div class="q-sub">挑選想練的單字，複製指令貼給 Gemini／ChatGPT 角色扮演造句</div></div>
         <div class="q-chev">›</div>
       </div>` : ''}
+      <div class="q-row" id="homeToImport" style="border-color:#2f4370;background:#161f33">
+        <div class="q-ico">➕</div>
+        <div class="q-info"><div class="q-title">新增／貼上匯入單字（像 Quizlet）</div><div class="q-sub">貼上 Gemini 練習文字自動排版成卡片，或手動建卡</div></div>
+        <div class="q-chev">›</div>
+      </div>
     </div>
 
     <div class="sec-title"><span>🕒 近期內容</span><button class="sm-btn" id="homeToFolders">查看全部資料夾 ›</button></div>
@@ -1239,19 +1244,25 @@ function renderHome() {
   if (hb) hb.onclick = () => go('grammar', 'blockList', {});
   const hr = document.getElementById('homeRoleplay');
   if (hr) hr.onclick = () => openRoleplayPicker(getWordEntries(false), '近期單字');
+  const hi = document.getElementById('homeToImport');
+  if (hi) hi.onclick = () => openImportWordsPage({ from: 'home' });
 }
 
 // ---------------- 頁面 2：📂 資料夾（第 1 層：資料夾列表 ＋ FLIP 篩選）----------------
 function renderFolderList() {
   const folders = getWordFolders();
   if (!folders.length) {
-    appEl.innerHTML = `<div class="empty"><div class="emoji">📂</div><h2>還沒有任何資料夾</h2><p>追劇或玩遊戲抓單字後，會自動依影片／遊戲建立專屬資料夾。</p></div>`;
+    appEl.innerHTML = `<div class="empty"><div class="emoji">📂</div><h2>還沒有任何資料夾</h2><p>追劇或玩遊戲抓單字後會自動建立資料夾，也可以直接貼上 Gemini 文字建立單字卡！</p><button class="btn-pri" id="flEmptyAdd" style="margin-top:10px">➕ 新增／貼上匯入單字</button></div>`;
+    document.getElementById('flEmptyAdd').onclick = () => openImportWordsPage({ from: 'folders' });
     return;
   }
 
   const matches = (f, cat) => cat === 'all' || f.type === cat || f.langs.has(cat);
 
   appEl.innerHTML = `<div class="wrap">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+      <button class="sm-btn" id="flAddWords" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;padding:6px 12px">➕ 新增／貼上匯入單字</button>
+    </div>
     <div class="filter-bar">
       <div class="seg" id="folderSeg">
         <div class="seg-thumb"></div>
@@ -1274,6 +1285,8 @@ function renderFolderList() {
     </div>
   </div>`;
 
+  const fla = document.getElementById('flAddWords');
+  if (fla) fla.onclick = () => openImportWordsPage({ from: 'folders' });
   bindSeg(document.getElementById('folderSeg'), folderCat, (nextCat) => {
     folderCat = nextCat;
     applyFlipGrid('folderGrid', nextCat);
@@ -1350,6 +1363,7 @@ function renderFolderDetail() {
   appEl.innerHTML = `<div class="wrap">
     <div class="sub-nav">
       <button class="back-btn" id="fdBack">← 返回資料夾</button>
+      <button class="sm-btn" id="fdAddWords" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;padding:6px 12px">＋ 新增單字</button>
     </div>
     <div class="folder-hero">
       <div class="big-ico">📁</div>
@@ -1403,6 +1417,8 @@ function renderFolderDetail() {
   </div>`;
 
   document.getElementById('fdBack').onclick = () => go('folders', 'folderList', {});
+  const fda = document.getElementById('fdAddWords');
+  if (fda) fda.onclick = () => openImportWordsPage({ folder: fn, fromFolder: fn });
   bindSeg(document.getElementById('fdSeg'), folderSubTab, (v) => { folderSubTab = v; renderFolderDetail(); });
   appEl.querySelectorAll('[data-openset]').forEach((el) => {
     el.onclick = () => go('folders', 'wordSet', { setId: el.dataset.openset, fromFolder: fn });
@@ -2730,6 +2746,303 @@ function renderStats() {
   bindWordCardEvents();
 }
 
+// ---------------- 頁面 5：➕ 新增／貼上匯入單字（Quizlet 風格＋Gemini 自動排版）----------------
+let impDraft = { folder: '✨ Gemini 練習', raw: '', items: [], from: 'home', fromFolder: '' };
+
+function openImportWordsPage(opts = {}) {
+  if (opts.folder) impDraft.folder = opts.folder;
+  else if (!impDraft.folder) impDraft.folder = '✨ Gemini 練習';
+  impDraft.from = opts.from || 'home';
+  impDraft.fromFolder = opts.fromFolder || '';
+  go(opts.from === 'home' ? 'home' : 'folders', 'importWords', opts);
+}
+
+function renderImportWords() {
+  const existingFolders = getWordFolders().map((f) => f.name);
+  const quickFolders = ['✨ Gemini 練習', ...existingFolders.filter((n) => n !== '✨ Gemini 練習')].slice(0, 8);
+  const posOpts = ['', 'n.', 'v.', 'adj.', 'adv.', 'phr.', 'prep.', 'conj.'];
+
+  const back = () => {
+    if (impDraft.fromFolder) go('folders', 'folderDetail', { folder: impDraft.fromFolder });
+    else if (impDraft.from === 'folders') go('folders', 'folderList', {});
+    else go('home', 'home', {});
+  };
+
+  appEl.innerHTML = `<div class="wrap">
+    <div class="sub-nav">
+      <button class="back-btn" id="impBack">← 返回</button>
+      <span class="muted">Quizlet 風格建卡</span>
+    </div>
+
+    <h1 style="margin:4px 0 12px;font-size:21px;font-weight:800">➕ 新增／匯入單字卡</h1>
+
+    <div class="wcard">
+      <div style="font-size:12px;font-weight:800;color:#93c5fd;margin-bottom:6px">① 存進哪個資料夾？</div>
+      <input type="text" class="imp-in" id="impFolder" value="${esc(impDraft.folder)}" placeholder="輸入新資料夾名稱，或點下方既有資料夾">
+      <div class="imp-chips" id="impFolderChips">
+        ${quickFolders.map((fn) => `<button type="button" class="imp-chip ${impDraft.folder === fn ? 'on' : ''}" data-fn="${esc(fn)}">📁 ${esc(fn)}</button>`).join('')}
+      </div>
+    </div>
+
+    <div class="wcard" style="border-color:#2f4370;background:#161f33">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <span style="font-size:12px;font-weight:800;color:#93c5fd">② 貼上 Gemini 練習文字（自動排版成卡片）</span>
+        <button type="button" class="sm-btn" id="impCopyPrompt" style="background:#1e3a8a;border-color:#3b82f6;color:#dbeafe">✨ 複製給 Gemini 的整理指令</button>
+      </div>
+      <textarea class="imp-ta" id="impRaw" placeholder="直接貼上 Gemini 回覆的表格、條列清單、多行單字解說，或 Quizlet 的 Tab 分隔文字…&#10;&#10;範例：&#10;1. desire (n.) — 渴望（原句：She has a strong desire to win.）&#10;2. 食べる（たべる）(v.)：吃&#10;或直接貼上 Markdown 表格 | 單字 | 詞性 | 中文 | 例句 |">${esc(impDraft.raw)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="sm-btn" id="impParseBtn" style="flex:1;padding:9px 12px;background:#2563eb;border-color:#2563eb;color:#fff;font-weight:800;font-size:13px">⚡ 自動解析排版成下方卡片</button>
+        <button type="button" class="sm-btn" id="impClearRaw" style="padding:9px 12px">清空文字</button>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:6px">💡 貼上後會自動幫你拆出單字、詞性色票、讀音、中文與例句，也可以在下方自由微調！</div>
+    </div>
+
+    <div class="sec-title">
+      <span id="impCardsTitle">🃏 單字卡預覽與編輯（共 ${impDraft.items.length} 張）</span>
+      <button type="button" class="sm-btn" id="impAddBlank" style="background:#1e293b;border-color:#3b82f6;color:#93c5fd;font-weight:700">＋ 手動加一張</button>
+    </div>
+
+    <div id="impCardsWrap"></div>
+
+    <div class="imp-save-bar">
+      <button type="button" class="sheet-start" id="impSaveBtn"></button>
+    </div>
+  </div>`;
+
+  const folderInput = document.getElementById('impFolder');
+  const rawEl = document.getElementById('impRaw');
+  const wrapEl = document.getElementById('impCardsWrap');
+  const titleEl = document.getElementById('impCardsTitle');
+  const saveBtn = document.getElementById('impSaveBtn');
+
+  function updateSaveBar() {
+    const validCnt = impDraft.items.filter((x) => (x.word || '').trim()).length;
+    titleEl.textContent = `🃏 單字卡預覽與編輯（共 ${impDraft.items.length} 張）`;
+    saveBtn.disabled = validCnt === 0;
+    saveBtn.textContent = validCnt
+      ? `💾 儲存這 ${validCnt} 張單字卡到「${impDraft.folder.trim() || '✨ Gemini 練習'}」`
+      : '請先貼上文字解析，或點「＋ 手動加一張」';
+  }
+
+  function renderCards() {
+    updateSaveBar();
+    if (!impDraft.items.length) {
+      wrapEl.innerHTML = `<div class="empty" style="padding:24px 12px">
+        <div class="emoji" style="font-size:36px">🃏</div>
+        <p>目前還沒有卡片。<br>把 Gemini 的練習內容貼到上方框框，就會立刻自動排成一張張可編輯的卡片，也可以點「＋ 手動加一張」自己建立！</p>
+      </div>`;
+      return;
+    }
+
+    wrapEl.innerHTML = impDraft.items.map((it, i) => {
+      const pVal = it.pos || '';
+      const hasCustomPos = pVal && !posOpts.includes(pVal);
+      const readVal = it.lang === 'ja' ? (it.reading || '') : (it.phonetic || it.reading || '');
+      return `<div class="imp-card" data-ci="${i}">
+        <div class="imp-card-head">
+          <span class="imp-num">#${i + 1}</span>
+          <button type="button" class="sm-btn" data-langtog="${i}">${it.lang === 'ja' ? '🇯🇵 日文' : '🇺🇸 英文'}</button>
+          <select class="imp-sel" data-pos="${i}">
+            ${posOpts.map((p) => `<option value="${esc(p)}" ${pVal === p ? 'selected' : ''}>${p || '詞性（自動）'}</option>`).join('')}
+            ${hasCustomPos ? `<option value="${esc(pVal)}" selected>${esc(pVal)}</option>` : ''}
+          </select>
+          <button type="button" class="sm-btn" data-del="${i}" style="margin-left:auto;color:#fca5a5;border-color:#5b2626">✕ 刪除</button>
+        </div>
+        <div class="imp-grid">
+          <div>
+            <div class="imp-lbl">單字 / 片語</div>
+            <input type="text" class="imp-in" data-f="word" data-i="${i}" value="${esc(it.word || '')}" placeholder="例如 desire / 食べる">
+          </div>
+          <div>
+            <div class="imp-lbl">中文意思</div>
+            <input type="text" class="imp-in" data-f="zh" data-i="${i}" value="${esc(it.zh || '')}" placeholder="例如 渴望、欲望">
+          </div>
+        </div>
+        <div class="imp-grid">
+          <div>
+            <div class="imp-lbl">${it.lang === 'ja' ? '假名讀音（選填）' : '音標（選填）'}</div>
+            <input type="text" class="imp-in" data-f="read" data-i="${i}" value="${esc(readVal)}" placeholder="${it.lang === 'ja' ? '例如 たべる' : '例如 /dɪˈzaɪər/'}">
+          </div>
+          <div>
+            <div class="imp-lbl">例句（選填）</div>
+            <input type="text" class="imp-in" data-f="example_en" data-i="${i}" value="${esc(it.example_en || '')}" placeholder="例如 She has a strong desire to win.">
+          </div>
+        </div>
+        <div>
+          <div class="imp-lbl">例句中文翻譯 / 補充筆記（選填）</div>
+          <input type="text" class="imp-in" data-f="example_zh" data-i="${i}" value="${esc(it.example_zh || '')}" placeholder="例如 她有強烈的求勝欲望。">
+        </div>
+      </div>`;
+    }).join('');
+
+    wrapEl.querySelectorAll('input[data-f]').forEach((inp) => {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.i);
+        const f = inp.dataset.f;
+        const item = impDraft.items[idx];
+        if (!item) return;
+        if (f === 'read') {
+          if (item.lang === 'ja') item.reading = inp.value;
+          else item.phonetic = inp.value;
+        } else {
+          item[f] = inp.value;
+        }
+        if (f === 'word') updateSaveBar();
+      };
+    });
+    wrapEl.querySelectorAll('select[data-pos]').forEach((sel) => {
+      sel.onchange = () => {
+        const idx = Number(sel.dataset.pos);
+        if (impDraft.items[idx]) impDraft.items[idx].pos = sel.value;
+      };
+    });
+    wrapEl.querySelectorAll('[data-langtog]').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.langtog);
+        const item = impDraft.items[idx];
+        if (!item) return;
+        item.lang = item.lang === 'ja' ? 'en' : 'ja';
+        renderCards();
+      };
+    });
+    wrapEl.querySelectorAll('[data-del]').forEach((btn) => {
+      btn.onclick = () => {
+        impDraft.items.splice(Number(btn.dataset.del), 1);
+        renderCards();
+      };
+    });
+  }
+
+  function runParse(isAutoPaste = false) {
+    const raw = rawEl.value.trim();
+    impDraft.raw = rawEl.value;
+    if (!raw) {
+      if (!isAutoPaste) showToast('請先在上方框框貼上文字喔！');
+      return;
+    }
+    const parsed = typeof window.parsePastedVocab === 'function' ? window.parsePastedVocab(raw) : [];
+    if (!parsed.length) {
+      if (!isAutoPaste) showToast('沒有辨識到單字，請確認格式（例如「單字 - 中文」或表格）');
+      return;
+    }
+    const existKeys = new Set(impDraft.items.map((x) => (x.word || '').trim().toLowerCase()).filter(Boolean));
+    let added = 0;
+    for (const c of parsed) {
+      const k = c.word.trim().toLowerCase();
+      if (!k || existKeys.has(k)) continue;
+      existKeys.add(k);
+      impDraft.items.push(c);
+      added++;
+    }
+    renderCards();
+    if (added > 0) {
+      showToast(`✨ 已自動排版加入 ${added} 張單字卡！`);
+      wrapEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else {
+      showToast('這些單字都已經在下方預覽清單裡了');
+    }
+  }
+
+  document.getElementById('impBack').onclick = back;
+  folderInput.oninput = () => {
+    impDraft.folder = folderInput.value;
+    appEl.querySelectorAll('#impFolderChips .imp-chip').forEach((c) => c.classList.toggle('on', c.dataset.fn === impDraft.folder.trim()));
+    updateSaveBar();
+  };
+  appEl.querySelectorAll('#impFolderChips .imp-chip').forEach((chip) => {
+    chip.onclick = () => {
+      impDraft.folder = chip.dataset.fn;
+      folderInput.value = impDraft.folder;
+      appEl.querySelectorAll('#impFolderChips .imp-chip').forEach((c) => c.classList.toggle('on', c === chip));
+      updateSaveBar();
+    };
+  });
+
+  rawEl.oninput = () => { impDraft.raw = rawEl.value; };
+  rawEl.onpaste = () => { setTimeout(() => runParse(true), 40); };
+  document.getElementById('impParseBtn').onclick = () => runParse(false);
+  document.getElementById('impClearRaw').onclick = () => { rawEl.value = ''; impDraft.raw = ''; rawEl.focus(); };
+
+  document.getElementById('impCopyPrompt').onclick = () => {
+    const prompt = window.GEMINI_IMPORT_PROMPT || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(prompt).then(
+        () => showToast('✅ 已複製！貼給 Gemini 整理好再貼回來就能自動排版'),
+        () => promptFallbackCopy(prompt),
+      );
+    } else {
+      promptFallbackCopy(prompt);
+    }
+  };
+
+  document.getElementById('impAddBlank').onclick = () => {
+    impDraft.items.push({ word: '', lang: langFilter === 'ja' ? 'ja' : 'en', pos: '', reading: '', phonetic: '', zh: '', example_en: '', example_zh: '', explain_zh: '' });
+    renderCards();
+    const lastInp = wrapEl.querySelector(`.imp-card[data-ci="${impDraft.items.length - 1}"] input[data-f="word"]`);
+    if (lastInp) lastInp.focus();
+  };
+
+  saveBtn.onclick = () => {
+    const folderName = (impDraft.folder || '').trim() || '✨ Gemini 練習';
+    const now = Date.now();
+    let savedCnt = 0;
+    for (const it of impDraft.items) {
+      const word = (it.word || '').trim();
+      if (!word) continue;
+      const key = word.toLowerCase();
+      const exList = it.example_en ? [{ text: it.example_en.trim(), zh: (it.example_zh || '').trim(), source: folderName, t: null }] : [];
+      const existing = state.words[key];
+      if (existing) {
+        const mergedEx = mergeExampleLists(existing.examples || (existing.example_en ? [{ text: existing.example_en, zh: existing.example_zh || '', source: folderNameOf(existing), t: existing.t ?? null }] : []), exList);
+        state.words[key] = {
+          ...existing,
+          pos: existing.pos || it.pos || '',
+          reading: existing.reading || (it.lang === 'ja' ? (it.reading || '').trim() : ''),
+          phonetic: existing.phonetic || (it.lang === 'en' ? (it.phonetic || '').trim() : ''),
+          zh: (it.zh || '').trim() || existing.zh || '',
+          example_en: existing.example_en || (it.example_en || '').trim(),
+          example_zh: existing.example_zh || (it.example_zh || '').trim(),
+          examples: mergedEx,
+          updatedAt: now,
+        };
+      } else {
+        state.words[key] = {
+          word,
+          lang: it.lang === 'ja' ? 'ja' : 'en',
+          reading: it.lang === 'ja' ? (it.reading || '').trim() : '',
+          phonetic: it.lang === 'en' ? (it.phonetic || '').trim() : '',
+          pos: (it.pos || '').trim(),
+          zh: (it.zh || '').trim(),
+          explain_zh: (it.explain_zh || '').trim(),
+          example_en: (it.example_en || '').trim(),
+          example_zh: (it.example_zh || '').trim(),
+          examples: exList,
+          episodeId: null,
+          episodeTitle: folderName,
+          url: '',
+          t: null,
+          origin: 'manual',
+          addedAt: now,
+          updatedAt: now,
+          srs: { box: 0, due: now, reviews: 0, lapses: 0 },
+        };
+      }
+      if (state.deleted && state.deleted[key]) delete state.deleted[key];
+      if (state.known && state.known[key]) delete state.known[key];
+      savedCnt++;
+    }
+    if (!savedCnt) return showToast('請先填寫至少 1 個單字！');
+    saveLocal();
+    syncWithHub(true);
+    impDraft.raw = '';
+    impDraft.items = [];
+    showToast(`✅ 已儲存 ${savedCnt} 張單字卡到「${folderName}」！`);
+    go('folders', 'wordSet', { setId: `day:${folderName}|${dateKeyOf(now)}`, fromFolder: folderName });
+  };
+
+  renderCards();
+}
+
 // ---------------- 路由與啟動 ----------------
 function go(tab, page, params = {}) {
   stopCarouselTimer();
@@ -2759,6 +3072,7 @@ function render() {
     case 'gramMistakes': return renderGramMistakes();
     case 'coreList': return renderCoreList();
     case 'coreDetail': return renderCoreDetail();
+    case 'importWords': return renderImportWords();
     case 'stats': return renderStats();
     default: return renderHome();
   }

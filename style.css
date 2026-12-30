@@ -263,3 +263,20 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 28px; -
 .sbox { background: #1a1f2b; border: 1px solid #252c3d; border-radius: 14px; padding: 14px; text-align: center; }
 .sbox .n { font-size: 28px; font-weight: 800; }
 .sbox .l { font-size: 12px; color: #9aa3b8; margin-top: 4px; }
+
+/* Quizlet 風格：新增／貼上匯入單字卡 */
+.imp-ta { width: 100%; min-height: 126px; padding: 12px; border-radius: 12px; border: 1.5px solid #2b3449; background: #121622; color: #eef1f7; font-size: 13px; line-height: 1.6; font-family: inherit; resize: vertical; }
+.imp-ta:focus { outline: none; border-color: #3b82f6; }
+.imp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.imp-chip { border: 1px solid #2c364f; background: #141925; color: #cbd5e1; border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; font-family: inherit; }
+.imp-chip.on { background: #1d3566; border-color: #3b82f6; color: #fff; font-weight: 700; }
+.imp-card { background: #1a1f2b; border: 1px solid #2b3449; border-radius: 16px; padding: 12px; margin-bottom: 10px; }
+.imp-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.imp-num { font-size: 12px; font-weight: 800; color: #93c5fd; background: #141c2e; border: 1px solid #2b3c60; border-radius: 999px; padding: 2px 9px; }
+.imp-sel { background: #121622; border: 1px solid #2c364f; color: #e2e8f0; border-radius: 8px; padding: 4px 8px; font-size: 12px; font-family: inherit; }
+.imp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.imp-lbl { font-size: 11px; color: #8c98b3; margin-bottom: 3px; font-weight: 600; }
+.imp-in { width: 100%; background: #121622; border: 1px solid #293349; border-radius: 10px; color: #fff; padding: 8px 10px; font-size: 14px; font-family: inherit; }
+.imp-in:focus { outline: none; border-color: #3b82f6; }
+.imp-save-bar { position: sticky; bottom: 8px; z-index: 15; padding-top: 8px; background: linear-gradient(180deg, rgba(15,17,23,0), #0f1117 30%); }
+@media (max-width: 420px) { .imp-grid { grid-template-columns: 1fr; } }
