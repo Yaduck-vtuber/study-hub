@@ -379,3 +379,22 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 28px; -
 .imp-in:focus { outline: none; border-color: #3b82f6; }
 .imp-save-bar { position: sticky; bottom: 8px; z-index: 15; padding-top: 8px; background: linear-gradient(180deg, rgba(15,17,23,0), #0f1117 30%); }
 @media (max-width: 420px) { .imp-grid { grid-template-columns: 1fr; } }
+
+/* 原片全文輕鬆閱讀模式（無積木干擾、點句子看註解） */
+.reader-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.reader-paper { background: #141925; border: 1px solid #252e42; border-radius: 18px; padding: 8px 6px; margin-bottom: 16px; }
+.r-line { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 12px; cursor: pointer; transition: background 0.16s; border-bottom: 1px solid rgba(255, 255, 255, 0.045); }
+.r-line:last-child { border-bottom: none; }
+.r-line:hover, .r-line:active { background: rgba(59, 130, 246, 0.11); }
+.r-time { font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums; padding-top: 5px; min-width: 34px; flex-shrink: 0; }
+.r-body { flex: 1; min-width: 0; }
+.r-text { font-size: 16px; line-height: 1.8; color: #eef1f7; letter-spacing: 0.01em; overflow-wrap: anywhere; word-break: break-word; }
+.r-zh { font-size: 13px; color: #94a3b8; margin-top: 3px; line-height: 1.5; }
+.r-hl { border-bottom: 1.5px dotted rgba(96, 165, 250, 0.72); color: #f8fafc; }
+.r-mark { font-size: 12px; color: #60a5fa; opacity: 0.75; padding-top: 4px; flex-shrink: 0; }
+.insp-tokens { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
+.insp-tok { background: #121725; border: 1px solid #2a344d; color: #e2e8f0; border-radius: 8px; padding: 5px 9px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; transition: border-color .15s, background .15s; }
+.insp-tok.saved { border-color: rgba(96, 165, 250, 0.55); color: #bfdbfe; }
+.insp-tok.on { background: #1d3566; border-color: #60a5fa; color: #fff; }
+.insp-card { background: #121724; border: 1px solid #29344c; border-radius: 13px; padding: 11px 12px; margin-top: 8px; }
+.insp-gram { background: #131a2a; border: 1px solid #283550; border-radius: 12px; padding: 10px 12px; margin-top: 8px; }

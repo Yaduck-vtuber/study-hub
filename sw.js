@@ -1,15 +1,15 @@
-const CACHE = 'study-hub-v24';
+const CACHE = 'study-hub-v25';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=24',
+  './style.css?v=25',
   './grammar-data.js?v=18',
   './block-grammar.js?v=20',
   './core-concepts.js?v=18',
   './core-modules.js?v=18',
   './core-motion.js?v=24',
   './import-parser.js?v=23',
-  './app.js?v=24',
+  './app.js?v=25',
   './manifest.webmanifest',
   './icon.svg',
 ];

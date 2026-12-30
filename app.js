@@ -247,10 +247,11 @@ function loadLocal() {
       deleted: raw.deleted || {},
       stats: raw.stats || {},
       grammars: raw.grammars || {},
+      episodes: raw.episodes || {},
       lastSync: raw.lastSync || 0,
     };
   } catch (e) {
-    return { words: {}, known: {}, deleted: {}, stats: {}, grammars: {}, lastSync: 0 };
+    return { words: {}, known: {}, deleted: {}, stats: {}, grammars: {}, episodes: {}, lastSync: 0 };
   }
 }
 
@@ -519,6 +520,37 @@ function mergeExampleLists(a, b) {
   return out.slice(0, 12);
 }
 
+function mergeEpisodesMap(localEps, remoteEps) {
+  const out = { ...(remoteEps || {}) };
+  for (const [id, ep] of Object.entries(localEps || {})) {
+    if (!ep || !Array.isArray(ep.lines) || !ep.lines.length) continue;
+    const cur = out[id];
+    if (!cur) {
+      out[id] = ep;
+    } else {
+      const byKey = new Map();
+      for (const l of [...(cur.lines || []), ...ep.lines]) {
+        if (!l || !l.text) continue;
+        const k = normSent(l.text);
+        if (!k) continue;
+        const prev = byKey.get(k);
+        if (!prev) byKey.set(k, { t: l.t != null ? l.t : null, text: l.text, zh: l.zh || '' });
+        else if (!prev.zh && l.zh) prev.zh = l.zh;
+      }
+      out[id] = {
+        ...cur,
+        ...ep,
+        title: ep.title || cur.title || id,
+        url: ep.url || cur.url || '',
+        lang: ep.lang || cur.lang || 'en',
+        updatedAt: Math.max(cur.updatedAt || 0, ep.updatedAt || 0) || Date.now(),
+        lines: [...byKey.values()].sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity)).slice(0, 450),
+      };
+    }
+  }
+  return out;
+}
+
 function mergeTwoStores(localSt, remoteSt) {
   const base = {
     words: { ...(remoteSt.words || {}) },
@@ -526,6 +558,7 @@ function mergeTwoStores(localSt, remoteSt) {
     deleted: { ...(remoteSt.deleted || {}) },
     stats: { ...(remoteSt.stats || {}) },
     grammars: { ...(remoteSt.grammars || {}) },
+    episodes: mergeEpisodesMap(localSt.episodes, remoteSt.episodes),
   };
   for (const [k, ts] of Object.entries(localSt.deleted || {})) {
     if (!base.deleted[k] || ts > base.deleted[k]) base.deleted[k] = ts;
@@ -682,7 +715,7 @@ async function syncWithHub(silent = false) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           words: state.words, known: state.known, deleted: state.deleted,
-          stats: state.stats, grammars: state.grammars || {},
+          stats: state.stats, grammars: state.grammars || {}, episodes: state.episodes || {},
         }),
         signal: ctrl.signal,
       });
@@ -697,11 +730,12 @@ async function syncWithHub(silent = false) {
     state.deleted = data.deleted || {};
     state.stats = data.stats || {};
     state.grammars = data.grammars || {};
+    state.episodes = data.episodes || {};
     state.lastSync = Date.now();
     saveLocal();
     syncBar.className = 'sync-bar ok';
     syncBar.textContent = `${useCloud ? '☁️ 雲端已同步' : '✅ 已同步'}（${Object.keys(state.words).length} 個單字 · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}）`;
-    if (nav.page !== 'wordPractice' && nav.page !== 'wordQuiz' && nav.page !== 'grammarQuiz' && nav.page !== 'importWords') render();
+    if (nav.page !== 'wordPractice' && nav.page !== 'wordQuiz' && nav.page !== 'grammarQuiz' && nav.page !== 'importWords' && nav.page !== 'passageQuiz') render();
   } catch (e) {
     syncBar.className = 'sync-bar off';
     const last = state.lastSync ? `上次同步 ${new Date(state.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '尚未同步';
@@ -1389,6 +1423,14 @@ function renderFolderDetail() {
           </div>
           <div class="q-chev">›</div>
         </div>
+        <div class="q-row" id="fdOpenReader" style="border-color:#2f4370;background:#161f33">
+          <div class="q-ico">📖</div>
+          <div class="q-info">
+            <div class="q-title">原片全文閱讀與註解（${getPassageForFolder(fn).lines.length} 句）</div>
+            <div class="q-sub">清爽閱讀原句 · 點句子看單字與文法解讀 · 段落小測驗</div>
+          </div>
+          <div class="q-chev">›</div>
+        </div>
         <div class="sec-title" style="margin-top:12px"><span>📅 依每日新增分開練習</span></div>
         ${days.map((d) => `
           <div class="q-row" data-openset="${esc(`day:${fn}|${d.day}`)}">
@@ -1423,6 +1465,8 @@ function renderFolderDetail() {
   appEl.querySelectorAll('[data-openset]').forEach((el) => {
     el.onclick = () => go('folders', 'wordSet', { setId: el.dataset.openset, fromFolder: fn });
   });
+  const fdr = document.getElementById('fdOpenReader');
+  if (fdr) fdr.onclick = () => go('folders', 'passageReader', { folder: fn, fromFolder: fn });
   const pw = document.getElementById('fdPracticeWrong');
   if (pw) pw.onclick = () => startWordPractice('folder:' + fn, { mode: 'basic', onlyWrong: true });
   bindWordCardEvents();
@@ -1470,6 +1514,10 @@ function renderWordSet() {
         <div class="a-ico">🗣️</div>
         <div><div class="a-name">帶這份單字去練情境對話</div><div class="a-desc">自由勾選想練的單字，複製角色扮演指令練習主動造句</div></div>
       </button>
+      ${info.folder ? `<button class="action-tile" id="actReader">
+        <div class="a-ico">📖</div>
+        <div><div class="a-name">原片全文閱讀與段落小測驗</div><div class="a-desc">清爽閱讀全句，想了解再點句子看單字與文法註解</div></div>
+      </button>` : ''}
     </div>` : (setId === 'wrong' ? `<div class="empty" style="padding:26px 12px"><div class="emoji">🏆</div><h2>目前沒有常錯單字！</h2><p>你已經把常錯的單字全部克服了，太棒了！</p></div>` : '')}
 
     <div class="sec-title">
@@ -1513,6 +1561,8 @@ function renderWordSet() {
   if (aq) aq.onclick = () => startWordQuiz(setId);
   const arp = document.getElementById('actRoleplay');
   if (arp) arp.onclick = () => openRoleplayPicker(list, info.title);
+  const aread = document.getElementById('actReader');
+  if (aread && info.folder) aread.onclick = () => go('folders', 'passageReader', { folder: info.folder, fromSetId: setId, fromFolder: nav.params.fromFolder || info.folder });
   document.getElementById('wsSortBtn').onclick = () => {
     setSort = setSort === 'timeline' ? 'newest' : 'timeline';
     renderWordSet();
@@ -3187,6 +3237,760 @@ function renderImportWords() {
   renderCards();
 }
 
+// ---------------- 頁面 6：📖 原片全文輕鬆閱讀 ＋ 點句註解 ＋ 段落小測驗 ----------------
+let readerShowZh = false;
+let readerShowTime = true;
+const dictCache = {};
+const transCache = {};
+let pQuiz = { folder: '', title: '', lang: 'en', queue: [], idx: 0, picked: null, rightCnt: 0, backParams: {} };
+
+function getPassageForFolder(folderName) {
+  const folderWords = getWordEntries(true).filter(([, w]) => folderNameOf(w) === folderName);
+  const epIds = new Set(folderWords.map(([, w]) => w.episodeId).filter(Boolean));
+  const eps = Object.values(state.episodes || {}).filter((ep) => ep && (ep.title === folderName || epIds.has(ep.id)));
+  const firstEp = eps[0] || null;
+  const firstWord = folderWords[0]?.[1] || null;
+  const epId = firstEp?.id || firstWord?.episodeId || null;
+  const epUrl = firstEp?.url || firstWord?.url || '';
+
+  const byKey = new Map();
+  const addLine = (text, t, zh, srcEpId, srcUrl) => {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length < 2) return;
+    const k = normSent(clean);
+    if (!k) return;
+    const prev = byKey.get(k);
+    if (!prev) {
+      byKey.set(k, {
+        text: clean,
+        t: t != null && !Number.isNaN(Number(t)) ? Number(t) : null,
+        zh: String(zh || '').trim(),
+        episodeId: srcEpId || epId,
+        url: srcUrl || epUrl,
+      });
+    } else {
+      if (!prev.zh && zh) prev.zh = String(zh).trim();
+      if (prev.t == null && t != null && !Number.isNaN(Number(t))) prev.t = Number(t);
+      if (!prev.episodeId && srcEpId) prev.episodeId = srcEpId;
+      if (!prev.url && srcUrl) prev.url = srcUrl;
+    }
+  };
+
+  for (const ep of eps) {
+    for (const l of (ep.lines || [])) addLine(l.text, l.t, l.zh || '', ep.id, ep.url);
+  }
+  for (const [, w] of folderWords) {
+    for (const sc of wordAllScenes(w)) {
+      if (!sc.source || sc.source === folderName || (sc.episodeId && epIds.has(sc.episodeId))) {
+        addLine(sc.text, sc.t, sc.zh, sc.episodeId || w.episodeId, sc.url || w.url);
+      }
+    }
+  }
+
+  const lines = [...byKey.values()].sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
+  const sampleText = lines.slice(0, 8).map((l) => l.text).join(' ');
+  const lang = firstEp?.lang || (/[\u3040-\u30FF]/.test(sampleText) ? 'ja' : (firstWord ? wordLang(firstWord) : 'en'));
+  return { folder: folderName, epId, epUrl, lang, hasFullTranscript: eps.length > 0, lines };
+}
+
+function findSavedWordObj(rawToken) {
+  const clean = String(rawToken || '').trim().toLowerCase().replace(/^[^a-z0-9\u3040-\u30FF\u4E00-\u9FFF]+|[^a-z0-9\u3040-\u30FF\u4E00-\u9FFF']+$/g, '');
+  if (!clean) return null;
+  if (state.words[clean]) return { key: clean, w: state.words[clean], saved: true };
+  if (state.known[clean]) return { key: clean, w: knownWordObj(clean, state.known[clean]), saved: true, known: true };
+  // 英文簡易詞尾還原（復數/過去式/進行式）
+  const stems = [
+    clean.replace(/ies$/, 'y'),
+    clean.replace(/es$/, ''),
+    clean.replace(/s$/, ''),
+    clean.replace(/ied$/, 'y'),
+    clean.replace(/ed$/, ''),
+    clean.replace(/ing$/, ''),
+    clean.replace(/ing$/, 'e'),
+  ];
+  for (const st of stems) {
+    if (st.length >= 2 && state.words[st]) return { key: st, w: state.words[st], saved: true };
+  }
+  return null;
+}
+
+function highlightSavedWordsHtml(text, lang) {
+  if (lang === 'en') {
+    return esc(text).replace(/\b([A-Za-z][A-Za-z'-]*)\b/g, (m) => (findSavedWordObj(m) ? `<span class="r-hl">${m}</span>` : m));
+  }
+  const jaWords = Object.values(state.words)
+    .filter((w) => wordLang(w) === 'ja' && w.word && w.word.length >= 1)
+    .map((w) => w.word)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 60);
+  if (!jaWords.length) return esc(text);
+  let html = esc(text);
+  for (const w of jaWords) {
+    const ew = esc(w);
+    if (html.includes(ew) && !html.includes(`>${ew}<`)) {
+      html = html.split(ew).join(`<span class="r-hl">${ew}</span>`);
+    }
+  }
+  return html;
+}
+
+function tokenizeSentence(text, lang) {
+  if (lang === 'ja') {
+    try {
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        const seg = new Intl.Segmenter('ja', { granularity: 'word' });
+        const out = [];
+        for (const s of seg.segment(text)) {
+          const t = s.segment.trim();
+          if (t && s.isWordLike) out.push(t);
+        }
+        if (out.length) return out;
+      }
+    } catch (e) { /* fallback */ }
+    return (text.match(/[\u4E00-\u9FFF\u3040-\u30FFa-zA-Z0-9]+/g) || []).filter(Boolean);
+  }
+  return (text.match(/[A-Za-z][A-Za-z'-]*/g) || []).filter(Boolean);
+}
+
+async function translateOnline(text, lang) {
+  const ck = `${lang}:${text}`;
+  if (transCache[ck]) return transCache[ck];
+  const pair = lang === 'ja' ? 'ja|zh-TW' : 'en|zh-TW';
+  const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${pair}`);
+  if (!res.ok) throw new Error('翻譯服務暫時忙碌');
+  const json = await res.json();
+  const zh = (json?.responseData?.translatedText || '').trim();
+  if (zh) transCache[ck] = zh;
+  return zh;
+}
+
+async function lookupOnlineWord(word, lang) {
+  const ck = `${lang}:${word.toLowerCase()}`;
+  if (dictCache[ck]) return dictCache[ck];
+  const info = { word, pos: '', phonetic: '', reading: '', zh: '', def_en: '' };
+  const tasks = [
+    translateOnline(word, lang).then((zh) => { info.zh = zh; }).catch(() => {}),
+  ];
+  if (lang === 'en') {
+    tasks.push(
+      fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((arr) => {
+          const first = Array.isArray(arr) ? arr[0] : null;
+          if (!first) return;
+          info.phonetic = first.phonetic || (first.phonetics || []).find((p) => p.text)?.text || '';
+          const m = (first.meanings || [])[0];
+          if (m) {
+            const pm = { noun: 'n.', verb: 'v.', adjective: 'adj.', adverb: 'adv.', preposition: 'prep.', conjunction: 'conj.', pronoun: 'pron.' };
+            info.pos = pm[m.partOfSpeech] || m.partOfSpeech || '';
+            info.def_en = m.definitions?.[0]?.definition || '';
+          }
+        })
+        .catch(() => {}),
+    );
+  }
+  await Promise.all(tasks);
+  dictCache[ck] = info;
+  return info;
+}
+
+function matchedCoresForText(text, lang) {
+  const out = [];
+  for (const c of (window.CORE_CONCEPTS || [])) {
+    if (lang && c.lang !== lang) continue;
+    if ((c.patterns || []).some((re) => re.test(text))) out.push(c);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function saveSentenceZhToStore(folderName, sentObj, zh) {
+  sentObj.zh = zh;
+  const epKey = sentObj.episodeId || `custom:${folderName}`;
+  if (state.episodes && state.episodes[epKey] && Array.isArray(state.episodes[epKey].lines)) {
+    const k = normSent(sentObj.text);
+    const hit = state.episodes[epKey].lines.find((l) => normSent(l.text) === k);
+    if (hit) hit.zh = zh;
+  }
+  saveLocal();
+}
+
+function openSentenceInspector(sent, folderName, lang) {
+  const tokens = tokenizeSentence(sent.text, lang);
+  const grams = matchedGrammarsForText(sent.text, lang);
+  const cores = matchedCoresForText(sent.text, lang);
+  const link = sceneUrl(sent.episodeId, sent.url, sent.t);
+  let activeTokIdx = null;
+  let showCustomGram = false;
+
+  sheetEl.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <span class="muted" style="font-size:12px">📖 句子解讀與收錄</span>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="sm-btn" id="inspSpeak">🔊 唸這句</button>
+        ${link ? `<button type="button" class="sm-btn" id="inspJump" style="color:#93c5fd;border-color:#2f4370">▶ 原片${sent.t != null ? ' ' + fmtTime(sent.t) : ''}</button>` : ''}
+      </div>
+    </div>
+
+    <div style="font-size:17px;font-weight:800;line-height:1.65;color:#fff;margin-bottom:6px">${esc(sent.text)}</div>
+    <div id="inspZhRow" style="margin-bottom:12px">
+      ${sent.zh
+        ? `<div style="font-size:14px;color:#93c5fd;line-height:1.5">${esc(sent.zh)}</div>`
+        : `<button type="button" class="sm-btn" id="inspTransBtn">🌐 翻譯這句中文</button>`}
+    </div>
+
+    <div style="font-size:12px;font-weight:800;color:#93c5fd">① 點擊句子裡的單字看意思＆加進單字本</div>
+    <div class="insp-tokens" id="inspTokens">
+      ${tokens.map((tok, i) => `<button type="button" class="insp-tok ${findSavedWordObj(tok) ? 'saved' : ''}" data-itok="${i}">${esc(tok)}</button>`).join('')}
+    </div>
+    <div id="inspWordBox"></div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+      <span style="font-size:12px;font-weight:800;color:#93c5fd">② 本句文法與核心用法解讀</span>
+      <button type="button" class="sm-btn" id="inspAddCustomGram">＋ 自訂文法筆記</button>
+    </div>
+    <div id="inspGramList">
+      ${grams.map((g, gi) => {
+        const gKey = `${g.lang || lang}:${g.title.trim().toLowerCase()}`;
+        const savedG = !!(state.grammars && state.grammars[gKey]);
+        return `<div class="insp-gram">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <b style="font-size:14px;color:#eef1f7">📖 ${esc(g.title)}</b>
+            <button type="button" class="sm-btn" data-saveg="${gi}" style="${savedG ? 'opacity:.7' : 'background:#1e3a8a;border-color:#3b82f6;color:#dbeafe'}">${savedG ? '✅ 已收錄' : '＋ 收進文法本'}</button>
+          </div>
+          ${g.formula ? `<div style="font-size:12px;color:#93c5fd;margin-top:4px;font-weight:700">${esc(g.formula)}</div>` : ''}
+          <div style="font-size:13px;color:#cbd5e1;margin-top:4px;line-height:1.5">${esc(g.explain || '')}</div>
+        </div>`;
+      }).join('')}
+      ${cores.map((c, ci) => {
+        const gKey = `${c.lang}:${c.word.trim().toLowerCase()}`;
+        const savedC = !!(state.grammars && state.grammars[gKey]);
+        return `<div class="insp-gram">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <b style="font-size:14px;color:#86efac">💡 核心字：${esc(c.word)}</b>
+            <button type="button" class="sm-btn" data-savec="${ci}" style="${savedC ? 'opacity:.7' : 'background:#1e3a8a;border-color:#3b82f6;color:#dbeafe'}">${savedC ? '✅ 已收錄' : '＋ 收進文法本'}</button>
+          </div>
+          <div style="font-size:13px;color:#cbd5e1;margin-top:4px;line-height:1.5">${esc(c.essence)} — ${esc(c.explain)}</div>
+        </div>`;
+      }).join('')}
+      ${!grams.length && !cores.length ? `<div class="muted" style="font-size:13px;margin-top:6px">這句沒有命中內建進階句型，你可以點右上「＋ 自訂文法筆記」記錄重點，或複製給 Gemini 深入拆解。</div>` : ''}
+    </div>
+    <div id="inspCustomGramWrap"></div>
+
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button type="button" class="sm-btn" id="inspGemini" style="flex:1;padding:10px;background:#1e293b;border-color:#3b82f6;color:#dbeafe;font-weight:700">✨ 複製給 Gemini 深入拆解這句</button>
+      <button type="button" class="sm-btn" id="inspClose" style="padding:10px 16px">關閉</button>
+    </div>`;
+
+  sheetEl.querySelector('#inspSpeak').onclick = () => speak(sent.text, lang);
+  const jmp = sheetEl.querySelector('#inspJump');
+  if (jmp) jmp.onclick = () => jumpToScene(link);
+  sheetEl.querySelector('#inspClose').onclick = closeModeSheet;
+
+  const tBtn = sheetEl.querySelector('#inspTransBtn');
+  if (tBtn) {
+    tBtn.onclick = async () => {
+      tBtn.textContent = '🌐 翻譯中…';
+      tBtn.disabled = true;
+      try {
+        const zh = await translateOnline(sent.text, lang);
+        if (zh) {
+          saveSentenceZhToStore(folderName, sent, zh);
+          sheetEl.querySelector('#inspZhRow').innerHTML = `<div style="font-size:14px;color:#93c5fd;line-height:1.5">${esc(zh)}</div>`;
+        } else {
+          tBtn.textContent = '🌐 暫時無法翻譯，請改用下方 Gemini 拆解';
+        }
+      } catch (e) {
+        tBtn.textContent = '🌐 翻譯失敗（離線中）';
+      }
+    };
+  }
+
+  // 點單字查詞＋加入單字本
+  const wordBox = sheetEl.querySelector('#inspWordBox');
+  sheetEl.querySelectorAll('[data-itok]').forEach((btn) => {
+    btn.onclick = async () => {
+      const idx = Number(btn.dataset.itok);
+      activeTokIdx = idx;
+      const tok = tokens[idx];
+      sheetEl.querySelectorAll('[data-itok]').forEach((b, bi) => b.classList.toggle('on', bi === idx));
+      speak(tok, lang);
+
+      const hit = findSavedWordObj(tok);
+      if (hit) {
+        const w = hit.w;
+        wordBox.innerHTML = `<div class="insp-card">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            ${w.pos ? `<span class="pos-chip ${posClassOf(w.pos)}">${esc(w.pos)}</span>` : ''}
+            <b style="font-size:16px;color:#fff">${esc(w.word)}</b>
+            ${w.reading || w.phonetic ? `<span class="muted">${esc(w.reading || w.phonetic)}</span>` : ''}
+            <span class="unit-done" style="margin-left:auto">${hit.known ? '✅ 已學會' : '✅ 已在單字本'}</span>
+          </div>
+          <div style="font-size:14px;color:#e2e8f0;margin-top:5px">${esc(w.zh || '')}</div>
+          ${w.explain_zh ? `<div class="muted" style="font-size:12px;margin-top:3px">${esc(w.explain_zh)}</div>` : ''}
+        </div>`;
+        return;
+      }
+
+      wordBox.innerHTML = `<div class="insp-card"><div class="muted">🔍 正在查詢「${esc(tok)}」的意思…</div></div>`;
+      const info = await lookupOnlineWord(tok, lang);
+      if (activeTokIdx !== idx) return;
+      wordBox.innerHTML = `<div class="insp-card">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          ${info.pos ? `<span class="pos-chip ${posClassOf(info.pos)}">${esc(info.pos)}</span>` : ''}
+          <b style="font-size:16px;color:#fff">${esc(tok)}</b>
+          ${info.phonetic ? `<span class="muted">${esc(info.phonetic)}</span>` : ''}
+        </div>
+        ${info.def_en ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${esc(info.def_en)}</div>` : ''}
+        <div style="display:flex;gap:6px;align-items:center">
+          <input type="text" class="imp-in" id="inspWordZh" style="padding:7px 9px;font-size:13px" value="${esc(info.zh || '')}" placeholder="中文意思（可自行微調）">
+          <button type="button" class="sm-btn" id="inspSaveWord" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:800;padding:8px 12px;flex-shrink:0">＋ 加單字本</button>
+        </div>
+      </div>`;
+      wordBox.querySelector('#inspSaveWord').onclick = () => {
+        const zhVal = (wordBox.querySelector('#inspWordZh')?.value || '').trim();
+        const key = tok.toLowerCase();
+        const now = Date.now();
+        state.words[key] = {
+          word: tok,
+          lang,
+          reading: lang === 'ja' ? (info.reading || '') : '',
+          phonetic: lang === 'en' ? (info.phonetic || '') : '',
+          pos: info.pos || '',
+          zh: zhVal || info.def_en || '（從原文收錄）',
+          explain_zh: info.def_en ? `英文釋義：${info.def_en}` : `來自「${folderName}」原片全文閱讀`,
+          example_en: sent.text,
+          example_zh: sent.zh || '',
+          examples: [{ text: sent.text, zh: sent.zh || '', source: folderName, episodeId: sent.episodeId || null, url: sent.url || '', t: sent.t ?? null }],
+          episodeId: sent.episodeId || null,
+          episodeTitle: folderName,
+          url: sent.url || '',
+          t: sent.t ?? null,
+          origin: 'manual',
+          addedAt: now,
+          updatedAt: now,
+          srs: { box: 0, due: now, reviews: 0, lapses: 0 },
+        };
+        if (state.deleted && state.deleted[key]) delete state.deleted[key];
+        if (state.known && state.known[key]) delete state.known[key];
+        saveLocal();
+        syncWithHub(true);
+        btn.classList.add('saved');
+        showToast(`✅ 已將「${tok}」收進「${folderName}」單字本！`);
+        wordBox.querySelector('#inspSaveWord').textContent = '✅ 已收錄';
+        wordBox.querySelector('#inspSaveWord').disabled = true;
+      };
+    };
+  });
+
+  // 儲存比對到的文法／核心字到文法本
+  const saveGramEntry = (title, formula, explain, btnEl) => {
+    const key = `${lang}:${title.trim().toLowerCase()}`;
+    state.grammars = state.grammars || {};
+    const cur = state.grammars[key];
+    const exObj = { text: sent.text, zh: sent.zh || '', source: folderName, episodeId: sent.episodeId || null, url: sent.url || '', t: sent.t ?? null };
+    state.grammars[key] = cur
+      ? { ...cur, examples: mergeExampleLists(cur.examples, [exObj]), addedAt: Date.now() }
+      : {
+        id: `custom:${key}`,
+        lang,
+        folder: `📖 ${folderName}`,
+        level: '原片筆記',
+        title: title.trim(),
+        formula: (formula || '').trim(),
+        explain: (explain || '').trim(),
+        examples: [exObj],
+        addedAt: Date.now(),
+      };
+    saveLocal();
+    syncWithHub(true);
+    if (btnEl) { btnEl.textContent = '✅ 已收錄'; btnEl.style.opacity = '0.7'; btnEl.disabled = true; }
+    showToast(`✅ 已將文法「${title}」收進文法本！`);
+  };
+
+  sheetEl.querySelectorAll('[data-saveg]').forEach((b) => {
+    b.onclick = () => {
+      const g = grams[Number(b.dataset.saveg)];
+      if (g) saveGramEntry(g.title, g.formula, g.explain, b);
+    };
+  });
+  sheetEl.querySelectorAll('[data-savec]').forEach((b) => {
+    b.onclick = () => {
+      const c = cores[Number(b.dataset.savec)];
+      if (c) saveGramEntry(`核心字：${c.word}`, c.essence, c.explain, b);
+    };
+  });
+
+  // 自訂文法筆記
+  const cgWrap = sheetEl.querySelector('#inspCustomGramWrap');
+  sheetEl.querySelector('#inspAddCustomGram').onclick = () => {
+    showCustomGram = !showCustomGram;
+    if (!showCustomGram) { cgWrap.innerHTML = ''; return; }
+    cgWrap.innerHTML = `<div class="insp-card">
+      <div class="imp-lbl">文法標題（例：be going to / 現在完成式）</div>
+      <input type="text" class="imp-in" id="cgTitle" style="margin-bottom:6px" placeholder="輸入文法重點名稱">
+      <div class="imp-lbl">白話筆記（選填）</div>
+      <input type="text" class="imp-in" id="cgNote" style="margin-bottom:8px" placeholder="這句為什麼這樣用？">
+      <button type="button" class="sm-btn" id="cgSave" style="width:100%;padding:8px;background:#2563eb;border-color:#2563eb;color:#fff;font-weight:800">💾 存進我的文法本</button>
+    </div>`;
+    cgWrap.querySelector('#cgSave').onclick = () => {
+      const t = (cgWrap.querySelector('#cgTitle').value || '').trim();
+      const n = (cgWrap.querySelector('#cgNote').value || '').trim();
+      if (!t) return showToast('請先輸入文法標題！');
+      saveGramEntry(t, '', n || `取自原句：${sent.text}`, null);
+      showCustomGram = false;
+      cgWrap.innerHTML = '';
+    };
+  };
+
+  // 一鍵複製給 Gemini 深入解讀這一句
+  sheetEl.querySelector('#inspGemini').onclick = () => {
+    const prompt = `我在看「${folderName}」時看到這一句：\n「${sent.text}」\n\n請用繁體中文幫我輕鬆拆解：\n1. 這句最自然的意思是什麼？\n2. 裡面有哪些值得記的單字或片語（附詞性與生活例句）？\n3. 用白話講解這句的文法重點！`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(prompt).then(
+        () => showToast('✅ 已複製！直接貼給 Gemini 就能看深度拆解'),
+        () => promptFallbackCopy(prompt),
+      );
+    } else {
+      promptFallbackCopy(prompt);
+    }
+  };
+
+  sheetMask.classList.add('open');
+}
+
+function openPasteTranscriptSheet(folderName, passage) {
+  sheetEl.innerHTML = `
+    <div class="sheet-handle"></div>
+    <h2>📋 貼上／補充原片字幕全文</h2>
+    <div class="muted" style="font-size:13px;line-height:1.5;margin-bottom:10px">
+      可以把 YouTube 字幕逐字稿、歌詞、或任何想閱讀的文章貼到這裡，系統會自動排成清爽閱讀版（一行一句，點任何句子就能查字看文法＋做段落小測驗）。
+    </div>
+    <textarea class="imp-ta" id="ptRaw" placeholder="貼上英文或日文句子（每行一句，有時間戳像 0:36 也會自動辨識）…"></textarea>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button type="button" class="sheet-start" id="ptSave" style="flex:1">💾 存進「${esc(folderName)}」全文</button>
+      <button type="button" class="back-btn" id="ptCancel" style="border-radius:999px;padding:0 16px">取消</button>
+    </div>`;
+
+  sheetEl.querySelector('#ptCancel').onclick = closeModeSheet;
+  sheetEl.querySelector('#ptSave').onclick = () => {
+    const raw = (sheetEl.querySelector('#ptRaw').value || '').trim();
+    if (!raw) return showToast('請先貼上文字喔！');
+    const rawLines = raw.replace(/\r\n/g, '\n').split('\n');
+    const parsed = [];
+    let pendingT = null;
+    for (const rl of rawLines) {
+      const s = rl.trim();
+      if (!s) continue;
+      // 支援 YouTube 逐字稿獨立時間行 "0:36" 或 "1:05"
+      const onlyTime = s.match(/^(\d{1,2}):(\d{2})$/);
+      if (onlyTime) { pendingT = Number(onlyTime[1]) * 60 + Number(onlyTime[2]); continue; }
+      const leadTime = s.match(/^\[?(\d{1,2}):(\d{2})\]?\s+(.+)$/);
+      if (leadTime) {
+        parsed.push({ t: Number(leadTime[1]) * 60 + Number(leadTime[2]), text: leadTime[3].trim(), zh: '' });
+        pendingT = null;
+      } else {
+        parsed.push({ t: pendingT, text: s, zh: '' });
+        pendingT = null;
+      }
+    }
+    if (!parsed.length) return showToast('沒有讀到句子，請確認內容！');
+    const epKey = passage.epId || `custom:${folderName}`;
+    state.episodes = state.episodes || {};
+    const cur = state.episodes[epKey] || { id: epKey, title: folderName, url: passage.epUrl || '', lang: passage.lang || 'en', lines: [] };
+    const byKey = new Map((cur.lines || []).map((l) => [normSent(l.text), l]));
+    let added = 0;
+    for (const l of parsed) {
+      const k = normSent(l.text);
+      if (!k || byKey.has(k)) continue;
+      byKey.set(k, l);
+      added++;
+    }
+    state.episodes[epKey] = {
+      ...cur,
+      title: folderName,
+      updatedAt: Date.now(),
+      lines: [...byKey.values()].sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity)).slice(0, 450),
+    };
+    saveLocal();
+    syncWithHub(true);
+    closeModeSheet();
+    showToast(`✅ 已補充 ${added} 句原文到「${folderName}」！`);
+    renderPassageReader();
+  };
+  sheetMask.classList.add('open');
+}
+
+function renderPassageReader() {
+  const fn = nav.params.folder;
+  if (!fn) return go('folders', 'folderList', {});
+  const passage = getPassageForFolder(fn);
+
+  const back = () => {
+    if (nav.params.fromSetId) go('folders', 'wordSet', { setId: nav.params.fromSetId, fromFolder: nav.params.fromFolder || fn });
+    else go('folders', 'folderDetail', { folder: fn });
+  };
+
+  appEl.innerHTML = `<div class="wrap">
+    <div class="sub-nav">
+      <button class="back-btn" id="prBack">← 返回</button>
+      <button type="button" class="sm-btn" id="prPasteBtn">📋 貼上／補充原文</button>
+    </div>
+
+    <h1 style="margin:4px 0 4px;font-size:20px;font-weight:800">📖 ${esc(fn)}</h1>
+    <div class="muted" style="margin-bottom:12px">共 ${passage.lines.length} 句原文 · 輕鬆閱讀，想了解某句再點它看單字與文法註解</div>
+
+    ${passage.lines.length ? `
+      <div class="set-actions" style="margin:0 0 12px">
+        <button class="action-tile" id="prStartQuiz" style="border-color:#3b82f6;background:#1a2748">
+          <div class="a-ico">✍️</div>
+          <div><div class="a-name">用這份段落做小測驗</div><div class="a-desc">直接從這部影片的原句挖空出題（單字＋文法實戰）</div></div>
+        </button>
+      </div>
+      <div class="reader-bar">
+        <button type="button" class="sm-btn" id="prTogZh" style="${readerShowZh ? 'background:#1d3566;border-color:#3b82f6;color:#fff' : ''}">${readerShowZh ? '👁️ 已顯示中譯' : '👁️ 顯示中譯'}</button>
+        <button type="button" class="sm-btn" id="prTogTime" style="${readerShowTime ? 'background:#1d3566;border-color:#3b82f6;color:#fff' : ''}">${readerShowTime ? '⏱ 顯示時間' : '⏱ 隱藏時間'}</button>
+        <span class="muted" style="font-size:11px;margin-left:auto">虛線字＝已收錄單字 · 點整句看解讀</span>
+      </div>
+      <div class="reader-paper">
+        ${passage.lines.map((l, i) => {
+          const hasGram = matchedGrammarsForText(l.text, passage.lang).length > 0 || matchedCoresForText(l.text, passage.lang).length > 0;
+          return `<div class="r-line" data-rline="${i}">
+            ${readerShowTime ? `<span class="r-time">${l.t != null ? fmtTime(l.t) : `#${i + 1}`}</span>` : ''}
+            <div class="r-body">
+              <div class="r-text">${highlightSavedWordsHtml(l.text, passage.lang)}</div>
+              ${readerShowZh && l.zh ? `<div class="r-zh">${esc(l.zh)}</div>` : ''}
+            </div>
+            ${hasGram ? '<span class="r-mark" title="含文法或核心字解讀">📖</span>' : ''}
+          </div>`;
+        }).join('')}
+      </div>
+    ` : `<div class="empty">
+      <div class="emoji">📖</div>
+      <h2>還沒有這份資料夾的原句全文</h2>
+      <p>點右上「📋 貼上／補充原文」即可馬上貼入歌詞／字幕閱讀，或在電腦 Chrome 外掛同步後自動帶入影片完整字幕！</p>
+    </div>`}
+  </div>`;
+
+  document.getElementById('prBack').onclick = back;
+  document.getElementById('prPasteBtn').onclick = () => openPasteTranscriptSheet(fn, passage);
+  const sq = document.getElementById('prStartQuiz');
+  if (sq) sq.onclick = () => startPassageQuiz(fn, passage, nav.params);
+  const tz = document.getElementById('prTogZh');
+  if (tz) tz.onclick = () => { readerShowZh = !readerShowZh; renderPassageReader(); };
+  const tt = document.getElementById('prTogTime');
+  if (tt) tt.onclick = () => { readerShowTime = !readerShowTime; renderPassageReader(); };
+
+  appEl.querySelectorAll('[data-rline]').forEach((el) => {
+    el.onclick = () => {
+      const sent = passage.lines[Number(el.dataset.rline)];
+      if (sent) openSentenceInspector(sent, fn, passage.lang);
+    };
+  });
+}
+
+function startPassageQuiz(folderName, passage, backParams = {}) {
+  const lines = (passage.lines || []).filter((l) => l.text && l.text.length >= 8);
+  if (!lines.length) return showToast('目前句子太少，先補充幾句原文再來測驗吧！');
+
+  const lang = passage.lang || 'en';
+  const stopEn = new Set(['that', 'this', 'with', 'from', 'they', 'them', 'your', 'have', 'been', 'were', 'what', 'when', 'where', 'there', 'their', 'about', 'would', 'could', 'should', 'into', 'just', 'like', 'know', 'then', 'than', 'very', 'some', 'more', 'only']);
+  // 收集干擾選項池
+  const poolWords = [];
+  const seenPool = new Set();
+  const pushPool = (w) => {
+    const clean = String(w || '').trim();
+    const k = clean.toLowerCase();
+    if (!clean || clean.length < 2 || seenPool.has(k)) return;
+    seenPool.add(k);
+    poolWords.push(clean);
+  };
+  for (const [, w] of getWordEntries(false)) {
+    if (wordLang(w) === lang) pushPool(w.word);
+  }
+  for (const l of lines) {
+    for (const t of tokenizeSentence(l.text, lang)) {
+      if (lang === 'en' && (t.length < 4 || stopEn.has(t.toLowerCase()))) continue;
+      pushPool(t);
+    }
+  }
+  if (lang === 'en') ['take', 'make', 'get', 'put', 'turn', 'keep', 'because', 'although', 'ready', 'quietly', 'decision', 'moment'].forEach(pushPool);
+  else ['食べる', '見る', '行く', '分かる', '待つ', '忘れる', '信じる'].forEach(pushPool);
+
+  const questions = [];
+  const usedSent = new Set();
+
+  for (const l of shuffle(lines)) {
+    if (questions.length >= 8) break;
+    const sk = normSent(l.text);
+    if (usedSent.has(sk)) continue;
+
+    // 優先從這句找已收錄單字或高頻核心字來挖空
+    const toks = tokenizeSentence(l.text, lang);
+    let target = null;
+    let qKind = '單字情境挖空';
+    let explain = '';
+    let targetWordObj = null;
+
+    // 1. 優先命中核心字（文法／語感題）
+    const cores = matchedCoresForText(l.text, lang);
+    if (cores.length && questions.length % 2 === 1) {
+      const c = cores[0];
+      for (const re of (c.patterns || [])) {
+        const m = l.text.match(re);
+        if (m && m[0] && m[0].length >= 2) {
+          target = m[0];
+          qKind = `文法／核心語感（${c.word}）`;
+          explain = `💡 ${c.word} 核心畫面：${c.essence}。${c.explain}`;
+          break;
+        }
+      }
+    }
+
+    // 2. 否則挑這句裡的已收錄單字或關鍵實詞
+    if (!target) {
+      const savedInLine = toks.find((t) => findSavedWordObj(t));
+      if (savedInLine) {
+        target = savedInLine;
+        const hit = findSavedWordObj(savedInLine);
+        targetWordObj = hit?.w || null;
+        explain = targetWordObj ? `${targetWordObj.word} ＝ ${targetWordObj.zh}${targetWordObj.explain_zh ? `（${targetWordObj.explain_zh}）` : ''}` : `這句原文用到了「${target}」。`;
+      } else {
+        const candidates = toks.filter((t) => (lang === 'en' ? t.length >= 4 && !stopEn.has(t.toLowerCase()) : t.length >= 2));
+        if (candidates.length) {
+          target = candidates[Math.floor(Math.random() * candidates.length)];
+          explain = `原句完整說法：「${l.text}」${l.zh ? `（${l.zh}）` : ''}`;
+        }
+      }
+    }
+
+    if (!target) continue;
+    const blanked = l.text.replace(target, '_____');
+    if (blanked === l.text) continue;
+
+    const dist = shuffle(poolWords.filter((w) => w.toLowerCase() !== target.toLowerCase())).slice(0, 3);
+    if (dist.length < 3) continue;
+
+    usedSent.add(sk);
+    questions.push({
+      kind: qKind,
+      blanked,
+      fullSent: l.text,
+      zh: l.zh || (targetWordObj ? `提示：中文意思接近「${targetWordObj.zh}」` : '根據原片上下文選出最適合的詞'),
+      answer: target,
+      wordKey: target.toLowerCase(),
+      explain,
+      episodeId: l.episodeId,
+      url: l.url,
+      t: l.t,
+      opts: shuffle([{ text: target, correct: true }, ...dist.map((d) => ({ text: d, correct: false }))]),
+    });
+  }
+
+  if (!questions.length) return showToast('這份段落目前句子不夠完整，無法出題，可以多補充幾句喔！');
+
+  pQuiz = { folder: folderName, title: folderName, lang, queue: questions, idx: 0, picked: null, rightCnt: 0, backParams };
+  go('folders', 'passageQuiz', { folder: folderName });
+}
+
+function renderPassageQuiz() {
+  const back = () => go('folders', 'passageReader', { folder: pQuiz.folder, ...(pQuiz.backParams || {}) });
+  if (!pQuiz.queue.length || pQuiz.idx >= pQuiz.queue.length) {
+    appEl.innerHTML = `<div class="wrap">
+      <div class="prac-head"><button class="back-btn" id="pqBack">✕</button><span class="p-title">段落小測驗完成</span><span></span></div>
+      <div class="empty">
+        <div class="emoji">🏆</div>
+        <h2>段落小測驗完成！</h2>
+        <p>答對 ${pQuiz.rightCnt} / ${pQuiz.queue.length} 題 · 在真實原句裡練習最有記憶點！</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <button class="btn-pri" id="pqAgain">🔁 重新抽題再測</button>
+          <button class="btn-pri" style="background:#273045" id="pqReturn">回到原文閱讀</button>
+        </div>
+      </div>
+    </div>`;
+    document.getElementById('pqBack').onclick = back;
+    document.getElementById('pqReturn').onclick = back;
+    document.getElementById('pqAgain').onclick = () => startPassageQuiz(pQuiz.folder, getPassageForFolder(pQuiz.folder), pQuiz.backParams);
+    return;
+  }
+
+  const q = pQuiz.queue[pQuiz.idx];
+  const pct = Math.round((pQuiz.idx / Math.max(1, pQuiz.queue.length)) * 100);
+  const keys = ['A', 'B', 'C', 'D'];
+  const link = sceneUrl(q.episodeId, q.url, q.t);
+  const alreadySaved = !!findSavedWordObj(q.answer);
+
+  appEl.innerHTML = `<div class="quiz-wrap">
+    <div class="prac-head"><button class="back-btn" id="pqBack">✕</button><span class="p-title">段落小測驗 ${pQuiz.idx + 1} / ${pQuiz.queue.length}</span><span></span></div>
+    <div class="prog"><div style="width:${pct}%"></div></div>
+    <div class="quiz-q">
+      <span class="badge ${pQuiz.lang === 'ja' ? 'ja' : ''}">${esc(q.kind)}</span>
+      <div class="q-main" style="font-size:19px;line-height:1.55;margin-top:8px">${esc(q.blanked)}</div>
+      <div class="phonetic" style="margin-top:6px">${esc(q.zh)}</div>
+    </div>
+    <div class="quiz-opts">
+      ${q.opts.map((o, i) => {
+        let cls = 'quiz-opt';
+        if (pQuiz.picked !== null) { if (o.correct) cls += ' correct'; else if (i === pQuiz.picked) cls += ' wrong'; }
+        return `<button class="${cls}" data-pqi="${i}" ${pQuiz.picked !== null ? 'disabled' : ''}><span class="opt-k">${keys[i]}</span><span>${esc(o.text)}</span></button>`;
+      }).join('')}
+    </div>
+    ${pQuiz.picked !== null ? `<div class="quiz-fb">
+      <div><b>${q.opts[pQuiz.picked]?.correct ? '✅ 答對了！' : '❌ 答錯了：'}</b> <span style="color:#86efac">${esc(q.fullSent)}</span></div>
+      <div style="margin-top:4px">${esc(q.explain)}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="sm-btn" id="pqSpeak">🔊 再唸一次</button>
+        ${link ? `<button type="button" class="sm-btn" id="pqJump" style="color:#93c5fd">▶ 看原片${q.t != null ? ' ' + fmtTime(q.t) : ''}</button>` : ''}
+        ${!alreadySaved ? `<button type="button" class="sm-btn" id="pqAddWord" style="background:#1e3a8a;border-color:#3b82f6;color:#dbeafe">＋ 把「${esc(q.answer)}」收進單字本</button>` : ''}
+      </div>
+      <button class="quiz-next" id="pqNext">下一題 →</button>
+    </div>` : ''}
+  </div>`;
+
+  document.getElementById('pqBack').onclick = back;
+  appEl.querySelectorAll('[data-pqi]').forEach((b) => {
+    b.onclick = () => {
+      const i = Number(b.dataset.pqi);
+      pQuiz.picked = i;
+      const ok = q.opts[i]?.correct;
+      if (ok) pQuiz.rightCnt++;
+      const hit = findSavedWordObj(q.answer);
+      if (hit && state.words[hit.key]) recordReview(hit.key, ok ? 2 : 0);
+      speak(q.fullSent, pQuiz.lang);
+      renderPassageQuiz();
+    };
+  });
+  const sp = document.getElementById('pqSpeak');
+  if (sp) sp.onclick = () => speak(q.fullSent, pQuiz.lang);
+  const jp = document.getElementById('pqJump');
+  if (jp) jp.onclick = () => jumpToScene(link);
+  const aw = document.getElementById('pqAddWord');
+  if (aw) {
+    aw.onclick = async () => {
+      aw.textContent = '查詢中…';
+      aw.disabled = true;
+      const info = await lookupOnlineWord(q.answer, pQuiz.lang);
+      const key = q.answer.toLowerCase();
+      const now = Date.now();
+      state.words[key] = {
+        word: q.answer, lang: pQuiz.lang, reading: info.reading || '', phonetic: info.phonetic || '',
+        pos: info.pos || '', zh: info.zh || info.def_en || '（段落測驗收錄）',
+        explain_zh: info.def_en || `來自「${pQuiz.folder}」段落測驗`,
+        example_en: q.fullSent, example_zh: q.zh || '',
+        examples: [{ text: q.fullSent, zh: q.zh || '', source: pQuiz.folder, episodeId: q.episodeId || null, url: q.url || '', t: q.t ?? null }],
+        episodeId: q.episodeId || null, episodeTitle: pQuiz.folder, url: q.url || '', t: q.t ?? null,
+        origin: 'manual', addedAt: now, updatedAt: now, srs: { box: 0, due: now, reviews: 0, lapses: 0 },
+      };
+      saveLocal(); syncWithHub(true);
+      aw.textContent = '✅ 已收進單字本';
+      showToast(`✅ 已收錄「${q.answer}」！`);
+    };
+  }
+  const pn = document.getElementById('pqNext');
+  if (pn) pn.onclick = () => { pQuiz.idx++; pQuiz.picked = null; renderPassageQuiz(); };
+}
+
 // ---------------- 路由與啟動 ----------------
 function go(tab, page, params = {}) {
   stopCarouselTimer();
@@ -3217,6 +4021,8 @@ function render() {
     case 'coreList': return renderCoreList();
     case 'coreDetail': return renderCoreDetail();
     case 'importWords': return renderImportWords();
+    case 'passageReader': return renderPassageReader();
+    case 'passageQuiz': return renderPassageQuiz();
     case 'stats': return renderStats();
     default: return renderHome();
   }
@@ -3257,7 +4063,7 @@ function restoreNavIfReturning() {
       startWordPractice(saved.pracSetId, { resume: true });
       return;
     }
-    if (saved.nav.page !== 'wordQuiz' && saved.nav.page !== 'grammarQuiz') {
+    if (saved.nav.page !== 'wordQuiz' && saved.nav.page !== 'grammarQuiz' && saved.nav.page !== 'passageQuiz') {
       nav = saved.nav;
       document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === nav.tab));
       render();
