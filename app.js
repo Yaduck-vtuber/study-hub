@@ -111,24 +111,120 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
 }
 
-// 🗣️ 主動輸出：一鍵打包 5 個單字成情境對話演練指令
-function copyRoleplayPrompt(entries, title) {
-  if (!entries || !entries.length) return showToast('目前沒有可以練習的單字喔！');
-  const sorted = entries.slice().sort((a, b) => {
-    const lDiff = (b[1].srs?.lapses || 0) - (a[1].srs?.lapses || 0);
-    if (lDiff !== 0) return lDiff;
-    return (b[1].addedAt || 0) - (a[1].addedAt || 0);
-  }).slice(0, 5);
-  const wordsText = sorted.map(([, w], i) => `${i + 1}. ${w.word}${w.reading ? `（${w.reading}）` : ''} — ${w.zh}${w.example_en ? `（原句：${w.example_en}）` : ''}`).join('\n');
-  const prompt = `請當我的親切外語口說家教！我最近在看「${title || '追劇與遊戲'}」時學了這幾個單字：\n${wordsText}\n\n請幫我設計一個輕鬆的生活或遊戲情境角色扮演：\n1. 一次只問我一句話，引導我用上面其中 1 個單字造句回答。\n2. 我回答後，請用繁體中文指出哪裡可以更自然，並給我一句母語者會說的示範。\n3. 我們先從第 1 個字開始！`;
+// 🗣️ 主動輸出：讓使用者挑選單字並打包成情境對話演練指令
+function copyRoleplayPrompt(selectedEntries, title) {
+  if (!selectedEntries || !selectedEntries.length) return showToast('請先至少勾選 1 個單字喔！');
+  const wordsText = selectedEntries.map(([, w], i) => `${i + 1}. ${w.word}${w.reading ? `（${w.reading}）` : ''} — ${w.zh}${w.example_en ? `（原句：${w.example_en}）` : ''}`).join('\n');
+  const prompt = `請當我的親切外語口說家教！我最近在看「${title || '追劇與遊戲'}」時學了這 ${selectedEntries.length} 個單字：\n${wordsText}\n\n請幫我設計一個輕鬆的生活或遊戲情境角色扮演：\n1. 一次只問我一句話，引導我用上面其中 1 個單字造句回答。\n2. 我回答後，請用繁體中文指出哪裡可以更自然，並給我一句母語者會說的示範。\n3. 我們先從第 1 個字開始！`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(prompt).then(
-      () => showToast('✅ 已複製 5 字情境對話指令！貼給 Gemini／ChatGPT 就能開練'),
+      () => showToast(`✅ 已複製 ${selectedEntries.length} 字情境對話指令！貼給 Gemini／ChatGPT 就能開練`),
       () => promptFallbackCopy(prompt),
     );
   } else {
     promptFallbackCopy(prompt);
   }
+}
+
+function openRoleplayPicker(entries, title) {
+  if (!entries || !entries.length) return showToast('目前沒有可以練習的單字喔！');
+  const sorted = entries.slice().sort((a, b) => {
+    const wa = isWrongWord(a[1]) ? 1 : 0, wb = isWrongWord(b[1]) ? 1 : 0;
+    if (wb !== wa) return wb - wa;
+    const lDiff = (b[1].srs?.lapses || 0) - (a[1].srs?.lapses || 0);
+    if (lDiff !== 0) return lDiff;
+    return (b[1].addedAt || 0) - (a[1].addedAt || 0);
+  });
+  const selected = new Set(sorted.slice(0, Math.min(5, sorted.length)).map(([k]) => k));
+  const wrongKeys = sorted.filter(([, w]) => isWrongWord(w)).map(([k]) => k);
+  let query = '';
+
+  sheetEl.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <h2 style="margin:0">🗣️ 選擇要帶去練的單字</h2>
+      <span class="muted" id="rpCount"></span>
+    </div>
+    <input type="search" class="search" id="rpSearch" style="margin-bottom:8px" placeholder="🔍 搜尋單字、中文或假名…">
+    <div class="rp-tools">
+      <button class="sm-btn" id="rpRand5">🎲 隨機 5 字</button>
+      ${wrongKeys.length ? `<button class="sm-btn" id="rpWrongOnly">🔥 只勾常錯 (${wrongKeys.length})</button>` : ''}
+      <button class="sm-btn" id="rpAll">全選</button>
+      <button class="sm-btn" id="rpClear">全清</button>
+    </div>
+    <div class="rp-list" id="rpList"></div>
+    <button class="sheet-start" id="rpCopyBtn"></button>`;
+
+  const listEl = sheetEl.querySelector('#rpList');
+  const cntEl = sheetEl.querySelector('#rpCount');
+  const copyBtn = sheetEl.querySelector('#rpCopyBtn');
+
+  function filtered() {
+    const q = query.trim().toLowerCase();
+    if (!q) return sorted;
+    return sorted.filter(([k, w]) => k.includes(q) || (w.word || '').toLowerCase().includes(q) || (w.zh || '').toLowerCase().includes(q) || (w.reading || '').toLowerCase().includes(q));
+  }
+
+  function renderList() {
+    const items = filtered();
+    cntEl.textContent = `已選 ${selected.size} / ${sorted.length} 個`;
+    copyBtn.disabled = selected.size === 0;
+    copyBtn.textContent = selected.size ? `📋 複製這 ${selected.size} 個字的情境對話指令` : '請先勾選至少 1 個單字';
+    if (!items.length) {
+      listEl.innerHTML = '<div class="muted" style="text-align:center;padding:24px 0">找不到符合的單字</div>';
+      return;
+    }
+    listEl.innerHTML = items.map(([k, w]) => {
+      const on = selected.has(k);
+      const pCls = posClassOf(w.pos);
+      return `<button type="button" class="rp-item ${on ? 'on' : ''}" data-rpk="${esc(k)}">
+        <span class="rp-chk">${on ? '✓' : ''}</span>
+        <div class="rp-body">
+          <div class="rp-top">
+            ${w.pos ? `<span class="pos-chip ${pCls}">${esc(w.pos)}</span>` : ''}
+            <span class="rp-word">${esc(w.word)}</span>
+            ${w.reading ? `<span class="rd" style="font-size:12px">${esc(w.reading)}</span>` : ''}
+            ${isWrongWord(w) ? '<span class="wrong-tag">🔥 常錯</span>' : ''}
+          </div>
+          ${w.zh ? `<div class="rp-zh">${esc(w.zh)}</div>` : ''}
+        </div>
+      </button>`;
+    }).join('');
+    listEl.querySelectorAll('[data-rpk]').forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.rpk;
+        if (selected.has(k)) selected.delete(k);
+        else selected.add(k);
+        renderList();
+      };
+    });
+  }
+
+  sheetEl.querySelector('#rpSearch').oninput = (e) => { query = e.target.value; renderList(); };
+  sheetEl.querySelector('#rpRand5').onclick = () => {
+    selected.clear();
+    shuffle(filtered()).slice(0, 5).forEach(([k]) => selected.add(k));
+    renderList();
+  };
+  const rw = sheetEl.querySelector('#rpWrongOnly');
+  if (rw) {
+    rw.onclick = () => {
+      selected.clear();
+      wrongKeys.slice(0, 10).forEach((k) => selected.add(k));
+      renderList();
+    };
+  }
+  sheetEl.querySelector('#rpAll').onclick = () => { filtered().forEach(([k]) => selected.add(k)); renderList(); };
+  sheetEl.querySelector('#rpClear').onclick = () => { selected.clear(); renderList(); };
+  copyBtn.onclick = () => {
+    const picked = sorted.filter(([k]) => selected.has(k));
+    if (!picked.length) return;
+    closeModeSheet();
+    copyRoleplayPrompt(picked, title);
+  };
+
+  renderList();
+  sheetMask.classList.add('open');
 }
 
 function promptFallbackCopy(text) {
@@ -1110,8 +1206,8 @@ function renderHome() {
       </div>
       ${totalWords ? `<div class="q-row" id="homeRoleplay">
         <div class="q-ico">🗣️</div>
-        <div class="q-info"><div class="q-title">帶 5 個字去練情境對話（主動輸出）</div><div class="q-sub">一鍵複製指令，貼給 Gemini／ChatGPT 馬上角色扮演造句</div></div>
-        <div class="q-chev">📋</div>
+        <div class="q-info"><div class="q-title">自選單字練情境對話（主動輸出）</div><div class="q-sub">挑選想練的單字，複製指令貼給 Gemini／ChatGPT 角色扮演造句</div></div>
+        <div class="q-chev">›</div>
       </div>` : ''}
     </div>
 
@@ -1142,7 +1238,7 @@ function renderHome() {
   const hb = document.getElementById('homeToBlocks');
   if (hb) hb.onclick = () => go('grammar', 'blockList', {});
   const hr = document.getElementById('homeRoleplay');
-  if (hr) hr.onclick = () => copyRoleplayPrompt(getWordEntries(false), '近期單字');
+  if (hr) hr.onclick = () => openRoleplayPicker(getWordEntries(false), '近期單字');
 }
 
 // ---------------- 頁面 2：📂 資料夾（第 1 層：資料夾列表 ＋ FLIP 篩選）----------------
@@ -1356,7 +1452,7 @@ function renderWordSet() {
       </button>
       <button class="action-tile" id="actRoleplay">
         <div class="a-ico">🗣️</div>
-        <div><div class="a-name">帶這份單字去練情境對話</div><div class="a-desc">一鍵複製 5 字角色扮演指令，練習主動造句輸出</div></div>
+        <div><div class="a-name">帶這份單字去練情境對話</div><div class="a-desc">自由勾選想練的單字，複製角色扮演指令練習主動造句</div></div>
       </button>
     </div>` : (setId === 'wrong' ? `<div class="empty" style="padding:26px 12px"><div class="emoji">🏆</div><h2>目前沒有常錯單字！</h2><p>你已經把常錯的單字全部克服了，太棒了！</p></div>` : '')}
 
@@ -1400,7 +1496,7 @@ function renderWordSet() {
   const aq = document.getElementById('actQuiz');
   if (aq) aq.onclick = () => startWordQuiz(setId);
   const arp = document.getElementById('actRoleplay');
-  if (arp) arp.onclick = () => copyRoleplayPrompt(list, info.title);
+  if (arp) arp.onclick = () => openRoleplayPicker(list, info.title);
   document.getElementById('wsSortBtn').onclick = () => {
     setSort = setSort === 'timeline' ? 'newest' : 'timeline';
     renderWordSet();
