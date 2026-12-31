@@ -1,4 +1,4 @@
-const CACHE = 'study-hub-v25';
+const CACHE = 'study-hub-v26';
 const ASSETS = [
   './',
   './index.html',
@@ -9,13 +9,17 @@ const ASSETS = [
   './core-modules.js?v=18',
   './core-motion.js?v=24',
   './import-parser.js?v=23',
-  './app.js?v=25',
+  './app.js?v=26',
   './manifest.webmanifest',
   './icon.svg',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((u) => fetch(u, { cache: 'reload' }).then((r) => (r.ok ? c.put(u, r) : null)).catch(() => null))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {

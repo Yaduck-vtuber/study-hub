@@ -1,4 +1,5 @@
 // Quizlet 風格學習中心：首頁(未完成＋近期) → 資料夾 → 每日卡集/整份一起練 → 焦點卡片輪播 → 單字卡分類抽屜(瀏覽/基本滑卡/SRS滑卡) & 四選一測驗 ＋ 獨立文法資料夾系統
+const APP_VERSION = 'v26';
 const STORAGE_KEY = 'studyHubLocalV1';
 const SESSION_MAP_KEY = 'studyHubSwipeSessionsV3';
 const NAV_STATE_KEY = 'studyHubLastNavV1';
@@ -680,7 +681,11 @@ function openCloudSheet() {
       <button class="sheet-start" id="cloudSaveBtn" style="flex:1">💾 儲存並立即同步</button>
       ${cfg.token ? '<button class="back-btn" id="cloudClearBtn" style="border-radius:999px;padding:0 16px">清除</button>' : ''}
     </div>
-    <div class="muted" style="margin-top:10px;font-size:12px">🔒 Token 只存在這支手機／瀏覽器裡，不會上傳給任何人。</div>`;
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #263047">
+      <span class="muted" style="font-size:12px">目前版本：<b>${APP_VERSION}</b></span>
+      <button type="button" class="sm-btn" id="forceAppUpdate" style="color:#93c5fd;border-color:#2f4370">🔄 強制清除快取並更新到最新版</button>
+    </div>
+    <div class="muted" style="margin-top:8px;font-size:12px">🔒 Token 只存在這支手機／瀏覽器裡，不會上傳給任何人。</div>`;
   sheetEl.querySelector('#cloudSaveBtn').onclick = () => {
     const tok = sheetEl.querySelector('#cloudTokenInput').value.trim();
     saveCloudCfg({ token: tok, gistId: tok === cfg.token ? (cfg.gistId || '') : '' });
@@ -689,6 +694,23 @@ function openCloudSheet() {
   };
   const clr = sheetEl.querySelector('#cloudClearBtn');
   if (clr) clr.onclick = () => { saveCloudCfg({}); closeModeSheet(); syncWithHub(false); };
+  const fu = sheetEl.querySelector('#forceAppUpdate');
+  if (fu) {
+    fu.onclick = async () => {
+      fu.textContent = '更新中…';
+      try {
+        if ('caches' in window) {
+          const ks = await caches.keys();
+          await Promise.all(ks.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      } catch (e) { /* ignore */ }
+      location.replace(`${location.origin}${location.pathname}?u=${Date.now()}`);
+    };
+  }
   sheetMask.classList.add('open');
 }
 
@@ -734,7 +756,7 @@ async function syncWithHub(silent = false) {
     state.lastSync = Date.now();
     saveLocal();
     syncBar.className = 'sync-bar ok';
-    syncBar.textContent = `${useCloud ? '☁️ 雲端已同步' : '✅ 已同步'}（${Object.keys(state.words).length} 個單字 · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}）`;
+    syncBar.textContent = `${useCloud ? '☁️ 雲端已同步' : '✅ 已同步'}（${Object.keys(state.words).length} 字 · ${APP_VERSION} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}）`;
     if (nav.page !== 'wordPractice' && nav.page !== 'wordQuiz' && nav.page !== 'grammarQuiz' && nav.page !== 'importWords' && nav.page !== 'passageQuiz') render();
   } catch (e) {
     syncBar.className = 'sync-bar off';
@@ -4051,7 +4073,15 @@ syncBtn.onclick = () => syncWithHub(false);
 if (cloudBtn) cloudBtn.onclick = () => openCloudSheet();
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  let swRefreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swRefreshing) return;
+    swRefreshing = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+    reg.update().catch(() => {});
+  }).catch(() => {});
 }
 
 // 從原影片按「返回」跳回來時，自動還原剛才停住的頁面與捲動位置
